@@ -14,3 +14,5 @@ Plik `wersja.txt` zawiera numer i podpis aktualizacji, nie trzeba go pobierać.
 
 Projekt nieoficjalny, niezwiązany z FiveM ani Cfx.re.
 Część odczytów baterii pochodzi z projektu [Battery Hub](https://github.com/battery-hub/battery-hub), licencja w pliku [LICENCJA-Battery-Hub.txt](LICENCJA-Battery-Hub.txt).
+
+Wbudowane czcionki Inter, Barlow, Rajdhani, Oxanium i Nunito: licencja OFL w pliku [LICENCJA-czcionki.txt](LICENCJA-czcionki.txt).
