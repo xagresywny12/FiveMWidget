@@ -21,8 +21,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
-[assembly: System.Reflection.AssemblyVersion("1.2.3.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.2.3.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.4.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.2.4.0")]
 [assembly: System.Reflection.AssemblyTitle("FiveM Widget")]
 [assembly: System.Reflection.AssemblyProduct("FiveM Widget")]
 
@@ -58,12 +58,10 @@ static class Cfg
     public const string UpdateKey = "<RSAKeyValue><Modulus>3fjCA9fBmMNjMJx/t4Ru/Ix4d5D/4rCWVKEwbdnn5H+UhsDLApmOeEBbZpHOyv+zNA084St/h9ARvddhMmNfDTcLucocvvxppaH/0Uxqlo/L27Atg268TQ7EjI9/WYLmX6VctxUUFXCDgysouIQ67CpayV0LbmXfgDSI7U+1edSFxQ5RggyNjb9GFJLhJRGzJSONEcA8+c+jyO8eYCXvMHTl0SoqfjpvZ9RmLGSTCee/VatJ/M7vP3kKBoe58Q3THhttulsf/gnkO9MTKsxL7Y8u2tOAq2oLFIfflCSVvsHVYzwOdd3IIcKODArKPqqDB0dPtBEtF56rPlwafhA7EyXt266QalZK66fKX6Hj4RBcHJ9nxb8w1aBcYsJbp40MRyuA1FgPcHBibTgNogrCAxlKLeY7HsoMRHJwKIckseMmra1KgmiUw9tp25lMo9u6w5+SZdSbkcz+NLff35z17qYF1rThr8lv9ezeEEDAVrYmuglHyGusCuMdgjaCaZFh</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";          // klucz publiczny autora (klucz-publiczny.txt)
     // lista zmian pokazywana po aktualizacji, do zmiany przy każdej wersji
     public static readonly string[] Changes = {
-        "Wybór, jak często odświeżać graczy, także na żywo (panel, Serwer)",
-        "Lepsza ochrona przed złośliwym serwerem i podrobioną aktualizacją" };
+        "Odświeżanie „Na żywo” zostaje włączone na stałe, bez limitu godziny" };
     public const int ToastSeconds = 15;          // jak długo widać tę listę
     public const int UpdateMinutes = 60;         // co ile sprawdzać aktualizacje
     public static readonly int[] RefreshChoices = { 5, 15, 30, 60, 300 }; // sekundy; pierwsza to „na żywo”
-    public const int LiveMinutes = 60;           // po tym czasie „na żywo” samo się wyłącza
     public const int CodeSeconds = 60;           // przy kodzie cfx.re częściej nie ma sensu, ich lista się spóźnia
     public const int MaxJsonBytes = 8 * 1024 * 1024; // większej odpowiedzi serwera nie czytamy
     public static int Refresh = 60;              // co ile sekund pytać o graczy
@@ -121,7 +119,7 @@ static class Cfg
                 if (k == "rozmiar") { int.TryParse(v, out Size); Size = Math.Max(0, Math.Min(2, Size)); }
                 if (k == "wszystkie_ekrany") AllScreens = v != "0";
                 int face, every;
-                if (k == "odswiezanie" && int.TryParse(v, out every) && every != RefreshChoices[0] && Array.IndexOf(RefreshChoices, every) >= 0) Refresh = every;
+                if (k == "odswiezanie" && int.TryParse(v, out every) && Array.IndexOf(RefreshChoices, every) >= 0) Refresh = every;
                 if (k == "czcionka" && int.TryParse(v, out face) && face >= 0 && face < Faces.Names.Length) Face = face;
                 if (k == "autostart_ustawiony") AutostartSet = v == "1";
                 if (k == "aktualizuj") AutoUpdate = v != "0";
@@ -4049,9 +4047,7 @@ class App : ApplicationContext
     }
 
     // ---- jak często pytać o graczy ----
-    DateTime liveUntil = DateTime.MinValue;     // „na żywo” działa tylko przez godzinę i nie zapisuje się na stałe
-    bool Live { get { return DateTime.Now < liveUntil && Cfg.Server.Contains(":"); } }
-    int RefreshNow { get { return Live ? Cfg.RefreshChoices[0] : Cfg.Server.Contains(":") ? Cfg.Refresh : Math.Max(Cfg.Refresh, Cfg.CodeSeconds); } }
+    int RefreshNow { get { return Cfg.Server.Contains(":") ? Cfg.Refresh : Math.Max(Cfg.Refresh, Cfg.CodeSeconds); } }
     void SetPace()
     {
         int every = RefreshNow;
@@ -4064,13 +4060,13 @@ class App : ApplicationContext
     public string PaceNote()
     {
         if (Cfg.Server != "" && !Cfg.Server.Contains(":")) return "Kod cfx.re: od 1 min";
-        return Live ? "Na żywo do " + liveUntil.ToString("t") : "Na żywo: przez godzinę";
+        return "Na żywo = co " + Cfg.RefreshChoices[0] + " sekund";
     }
     public void SetRefresh(int i)
     {
         if (!PaceAllowed(i)) return;
-        if (i == 0) liveUntil = DateTime.Now.AddMinutes(Cfg.LiveMinutes);
-        else { liveUntil = DateTime.MinValue; Cfg.Refresh = Cfg.RefreshChoices[i]; Cfg.Save(); }
+        Cfg.Refresh = Cfg.RefreshChoices[i];
+        Cfg.Save();
         SetPace();
         Poll();
     }
