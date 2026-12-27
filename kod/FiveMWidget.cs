@@ -1,0 +1,4482 @@
+// FiveM Widget - liczba graczy na serwerze FiveM/RedM na pasku zadań Windows 10/11.
+// Pokazuje też baterie urządzeń bezprzewodowych (Bluetooth, Logitech, pady Xbox).
+// Łączy się wyłącznie z API cfx.re albo z podanym adresem serwera oraz z GitHubem po aktualizacje. Niczego nie wysyła.
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
+using System.Globalization;
+using System.IO;
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Windows.Forms;
+using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
+
+[assembly: System.Reflection.AssemblyVersion("1.2.3.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.2.3.0")]
+[assembly: System.Reflection.AssemblyTitle("FiveM Widget")]
+[assembly: System.Reflection.AssemblyProduct("FiveM Widget")]
+
+// Skróty .lnk: interfejs Windows, kolejność metod musi zostać bez zmian
+[ComImport, Guid("00021401-0000-0000-C000-000000000046")] class ShellLink { }
+[ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IShellLink
+{
+    void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder f, int n, IntPtr data, uint flags);
+    void GetIDList(out IntPtr id);
+    void SetIDList(IntPtr id);
+    void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n);
+    void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string s);
+    void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n);
+    void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string s);
+    void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n);
+    void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string s);
+    void GetHotkey(out short k);
+    void SetHotkey(short k);
+    void GetShowCmd(out int c);
+    void SetShowCmd(int c);
+    void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n, out int i);
+    void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string s, int i);
+    void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string s, uint r);
+    void Resolve(IntPtr h, uint flags);
+    void SetPath([MarshalAs(UnmanagedType.LPWStr)] string s);
+}
+
+static class Cfg
+{
+    // ---- wartości do zmiany ----
+    public const string UpdateUrl = "https://raw.githubusercontent.com/xagresywny12/FiveMWidget/main/";
+    public const string UpdateKey = "<RSAKeyValue><Modulus>3fjCA9fBmMNjMJx/t4Ru/Ix4d5D/4rCWVKEwbdnn5H+UhsDLApmOeEBbZpHOyv+zNA084St/h9ARvddhMmNfDTcLucocvvxppaH/0Uxqlo/L27Atg268TQ7EjI9/WYLmX6VctxUUFXCDgysouIQ67CpayV0LbmXfgDSI7U+1edSFxQ5RggyNjb9GFJLhJRGzJSONEcA8+c+jyO8eYCXvMHTl0SoqfjpvZ9RmLGSTCee/VatJ/M7vP3kKBoe58Q3THhttulsf/gnkO9MTKsxL7Y8u2tOAq2oLFIfflCSVvsHVYzwOdd3IIcKODArKPqqDB0dPtBEtF56rPlwafhA7EyXt266QalZK66fKX6Hj4RBcHJ9nxb8w1aBcYsJbp40MRyuA1FgPcHBibTgNogrCAxlKLeY7HsoMRHJwKIckseMmra1KgmiUw9tp25lMo9u6w5+SZdSbkcz+NLff35z17qYF1rThr8lv9ezeEEDAVrYmuglHyGusCuMdgjaCaZFh</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";          // klucz publiczny autora (klucz-publiczny.txt)
+    // lista zmian pokazywana po aktualizacji, do zmiany przy każdej wersji
+    public static readonly string[] Changes = {
+        "Wybór, jak często odświeżać graczy, także na żywo (panel, Serwer)",
+        "Lepsza ochrona przed złośliwym serwerem i podrobioną aktualizacją" };
+    public const int ToastSeconds = 15;          // jak długo widać tę listę
+    public const int UpdateMinutes = 60;         // co ile sprawdzać aktualizacje
+    public static readonly int[] RefreshChoices = { 5, 15, 30, 60, 300 }; // sekundy; pierwsza to „na żywo”
+    public const int LiveMinutes = 60;           // po tym czasie „na żywo” samo się wyłącza
+    public const int CodeSeconds = 60;           // przy kodzie cfx.re częściej nie ma sensu, ich lista się spóźnia
+    public const int MaxJsonBytes = 8 * 1024 * 1024; // większej odpowiedzi serwera nie czytamy
+    public static int Refresh = 60;              // co ile sekund pytać o graczy
+    public const int TimeoutMs = 10000;
+    public const int FailsBeforeOffline = 3;     // tyle nieudanych prób z rzędu = "offline"
+    public const int DefaultPort = 30120;
+    public const int UsbSeconds = 2;             // co ile sprawdzać, czy coś podłączono lub odłączono
+    public const int MouseSeconds = 10;          // szybkie sprawdzanie myszy na odbiorniku 3151 (wykrywa ładowanie)
+    public const int ChargeHoldMinutes = 10;     // po tylu minutach bez wzrostu uznajemy, że nie ładuje
+    public const int BatterySeconds = 300;       // co ile sprawdzać baterie
+    public const int BatteryKeepMinutes = 60;    // jak długo pokazywać ostatni odczyt uśpionego urządzenia
+    public const int BatteryMax = 4;             // ile baterii najwyżej na pasku
+    public const int BatteryLow = 15, BatteryMid = 30;
+    public const int GapPx = 6;                  // odstęp od zegara/traya
+    public static readonly Color Online = Color.FromArgb(63, 200, 110);
+    public static readonly Color Full = Color.FromArgb(240, 160, 40);
+    public static readonly Color Offline = Color.FromArgb(225, 75, 75);
+    public static readonly string[] Api = {
+        "https://frontend.cfx-services.net/api/servers/single/",
+        "https://servers-frontend.fivem.net/api/servers/single/"
+    };
+
+    // ---- ustawienia użytkownika: %APPDATA%\FiveMWidget\ustawienia.txt ----
+    public static string Server = "";
+    public static string Name = "NightSide";     // własna nazwa; pusta = nazwa z serwera
+    public static bool ShowBatteries = true;
+    public static List<string> HiddenBatteries = new List<string>();
+    public static int Size = 0;                  // 0 mały, 1 średni, 2 duży
+    public static bool AllScreens = true;
+    public static int Face = 0;                  // czcionka na pasku, numer z Faces.Names
+    public static bool AutostartSet = false;     // autostart włączamy sami tylko raz, potem decyduje użytkownik
+    public static bool AutoUpdate = true;
+    public static string SkipVersion = "";       // wersja, która się nie uruchomiła
+    public static bool InGame = false;           // odświeżaj też wtedy, gdy gra zasłania pasek
+    public static int Offset2 = 0;               // przesunięcie na dodatkowych ekranach
+    public static int Offset = 0;                // przesunięcie w lewo (przeciąganie myszą)
+    static string Dir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FiveMWidget"); } }
+
+    public static void Load()
+    {
+        try
+        {
+            string f = Path.Combine(Dir, "ustawienia.txt");
+            if (!File.Exists(f)) return;
+            foreach (string line in File.ReadAllLines(f))
+            {
+                int i = line.IndexOf('=');
+                if (i < 1) continue;
+                string k = line.Substring(0, i).Trim(), v = line.Substring(i + 1).Trim();
+                if (k == "serwer") Server = Fetcher.Normalize(v) ?? "";
+                if (k == "nazwa") Name = v;
+                if (k == "baterie") ShowBatteries = v != "0";
+                if (k == "ukryte_baterie") HiddenBatteries = new List<string>(v.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries));
+                if (k == "ostatni_poziom") level = v;
+                if (k == "rozmiar") { int.TryParse(v, out Size); Size = Math.Max(0, Math.Min(2, Size)); }
+                if (k == "wszystkie_ekrany") AllScreens = v != "0";
+                int face, every;
+                if (k == "odswiezanie" && int.TryParse(v, out every) && every != RefreshChoices[0] && Array.IndexOf(RefreshChoices, every) >= 0) Refresh = every;
+                if (k == "czcionka" && int.TryParse(v, out face) && face >= 0 && face < Faces.Names.Length) Face = face;
+                if (k == "autostart_ustawiony") AutostartSet = v == "1";
+                if (k == "aktualizuj") AutoUpdate = v != "0";
+                if (k == "pomin_wersje") SkipVersion = v;
+                if (k == "odswiezaj_w_grze") InGame = v == "1";
+                if (k == "przesuniecie2") int.TryParse(v, out Offset2);
+                if (k == "przesuniecie") int.TryParse(v, out Offset);
+            }
+        }
+        catch (Exception e) { Log(e); }
+    }
+
+    public static void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Dir);
+            File.WriteAllLines(Path.Combine(Dir, "ustawienia.txt"), new[] { "serwer=" + Server, "nazwa=" + Name, "baterie=" + (ShowBatteries ? 1 : 0), "ukryte_baterie=" + string.Join("|", HiddenBatteries.ToArray()), "ostatni_poziom=" + level, "rozmiar=" + Size, "wszystkie_ekrany=" + (AllScreens ? 1 : 0), "odswiezanie=" + Refresh, "czcionka=" + Face, "autostart_ustawiony=" + (AutostartSet ? 1 : 0), "aktualizuj=" + (AutoUpdate ? 1 : 0), "pomin_wersje=" + SkipVersion, "odswiezaj_w_grze=" + (InGame ? 1 : 0), "przesuniecie2=" + Offset2, "przesuniecie=" + Offset });
+        }
+        catch (Exception e) { Log(e); }
+    }
+
+    // poziom sprzed podłączenia kabla, na wypadek uruchomienia widgetu z myszą na kablu
+    static string level = "";
+    public static void SaveLevel(string name, int percent)
+    {
+        string v = name.Replace("|", " ") + "|" + percent;
+        if (percent < 0 || v == level) return;
+        level = v; Save();
+    }
+    public static int LastLevel(string name)
+    {
+        int p;
+        string n = name.Replace("|", " ") + "|";
+        return level.StartsWith(n) && int.TryParse(level.Substring(n.Length), out p) && p >= 0 && p <= 100 ? p : -1;
+    }
+
+    // ostatnie zmiany odpowiedzi odbiornika myszy, przydatne przy szukaniu oznak ładowania
+    static readonly List<string> history = new List<string>();
+    public static void History(string raw)
+    {
+        history.Add(DateTime.Now.ToString("HH:mm:ss") + "  " + raw);
+        if (history.Count > 200) history.RemoveAt(0);
+        try { Directory.CreateDirectory(Dir); File.WriteAllLines(Path.Combine(Dir, "mysz.txt"), history.ToArray()); }
+        catch (Exception e) { Log(e); }
+    }
+
+    public static Usage LoadUsage()
+    {
+        string[] l = new string[0];
+        try { string f = Path.Combine(Dir, "zuzycie.txt"); if (File.Exists(f)) l = File.ReadAllLines(f); }
+        catch (Exception e) { Log(e); }
+        return Usage.Load(l, DateTime.Now);
+    }
+    public static string Shortcut(string exe, string args)
+    {
+        Directory.CreateDirectory(Dir);
+        string file = Path.Combine(Dir, "Dolacz do serwera.lnk");
+        IShellLink link = (IShellLink)new ShellLink();
+        try
+        {
+            link.SetPath(exe);
+            link.SetArguments(args);
+            link.SetWorkingDirectory(Path.GetDirectoryName(exe));
+            ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Save(file, true);
+        }
+        finally { Marshal.ReleaseComObject(link); }
+        return file;
+    }
+    public static BatHistory LoadHistory()
+    {
+        string[] l = new string[0];
+        try { string f = Path.Combine(Dir, "historia.txt"); if (File.Exists(f)) l = File.ReadAllLines(f); }
+        catch (Exception e) { Log(e); }
+        return BatHistory.Load(l, DateTime.Now);
+    }
+    public static void SaveHistory(BatHistory h)
+    {
+        try { Directory.CreateDirectory(Dir); File.WriteAllLines(Path.Combine(Dir, "historia.txt"), h.Save()); }
+        catch (Exception e) { Log(e); }
+    }
+    public static void SaveUsage(Usage u)
+    {
+        try { Directory.CreateDirectory(Dir); File.WriteAllLines(Path.Combine(Dir, "zuzycie.txt"), u.Save()); }
+        catch (Exception e) { Log(e); }
+    }
+
+    static string lastReport;
+    public static void Report(string text) // lista wykrytych urządzeń, pomaga gdy czegoś brakuje
+    {
+        if (text == lastReport) return; // bez zbędnych zapisów na dysk
+        lastReport = text;
+        try { Directory.CreateDirectory(Dir); File.WriteAllText(Path.Combine(Dir, "urzadzenia.txt"), text); }
+        catch (Exception e) { Log(e); }
+    }
+
+    public static void Log(Exception e) { Log(e.Message); }
+    public static void Log(string text)
+    {
+        try
+        {
+            Directory.CreateDirectory(Dir);
+            string f = Path.Combine(Dir, "log.txt");
+            if (File.Exists(f) && new FileInfo(f).Length > 100000) File.Delete(f);
+            File.AppendAllText(f, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " [FiveMWidget] " + text + Environment.NewLine);
+        }
+        catch { }
+    }
+}
+
+class Status
+{
+    public bool Ok, NotFound;
+    public int Players, Max;
+    public string Name = "";
+    public bool RedM;
+}
+
+// Mały parser JSON. Zastępuje System.Web.Extensions, które wczytuje do pamięci pół ASP.NET.
+class MiniJson
+{
+    readonly string s; int i;
+    MiniJson(string t) { s = t; }
+    public static Dictionary<string, object> Parse(string t)
+    {
+        MiniJson j = new MiniJson(t);
+        return j.Value(0) as Dictionary<string, object>;
+    }
+    static Exception Bad() { return new FormatException("Zły JSON"); }
+    char Peek() { while (i < s.Length && s[i] <= ' ' || i == 0 && i < s.Length && s[i] == '\uFEFF') i++; if (i >= s.Length) throw Bad(); return s[i]; }
+    void Need(char c) { if (Peek() != c) throw Bad(); i++; }
+
+    object Value(int depth)
+    {
+        if (depth > 60) throw Bad();
+        char c = Peek();
+        if (c == '"') return Str();
+        if (c == '{')
+        {
+            Dictionary<string, object> d = new Dictionary<string, object>();
+            i++;
+            if (Peek() == '}') { i++; return d; }
+            while (true)
+            {
+                if (Peek() != '"') throw Bad();
+                string k = Str();
+                Need(':');
+                d[k] = Value(depth + 1);
+                if (Peek() == ',') { i++; continue; }
+                Need('}');
+                return d;
+            }
+        }
+        if (c == '[')
+        {
+            List<object> l = new List<object>();
+            i++;
+            if (Peek() == ']') { i++; return l; }
+            while (true)
+            {
+                l.Add(Value(depth + 1));
+                if (Peek() == ',') { i++; continue; }
+                Need(']');
+                return l;
+            }
+        }
+        int a = i;
+        while (i < s.Length && (char.IsLetterOrDigit(s[i]) || s[i] == '-' || s[i] == '+' || s[i] == '.')) i++;
+        string w = s.Substring(a, i - a);
+        if (w == "true") return true;
+        if (w == "false") return false;
+        if (w == "null") return null;
+        double n;
+        if (!double.TryParse(w, NumberStyles.Float, CultureInfo.InvariantCulture, out n)) throw Bad();
+        return n;
+    }
+
+    string Str()
+    {
+        int a = ++i;
+        while (i < s.Length && s[i] != '"' && s[i] != '\\') i++;
+        if (i >= s.Length) throw Bad();
+        if (s[i] == '"') return s.Substring(a, i++ - a);
+        StringBuilder b = new StringBuilder(s, a, i - a, 64);
+        while (true)
+        {
+            if (i >= s.Length) throw Bad();
+            char c = s[i++];
+            if (c == '"') return b.ToString();
+            if (c != '\\') { b.Append(c); continue; }
+            if (i >= s.Length) throw Bad();
+            c = s[i++];
+            if (c == 'u')
+            {
+                int u;
+                if (i + 4 > s.Length || !int.TryParse(s.Substring(i, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out u)) throw Bad();
+                b.Append((char)u); i += 4;
+            }
+            else b.Append(c == 'n' ? '\n' : c == 't' ? '\t' : c == 'r' ? '\r' : c == 'b' ? '\b' : c == 'f' ? '\f' : c);
+        }
+    }
+}
+
+static class Fetcher
+{
+    // Zwraca kod cfx ("abc123") albo "host:port"; null = zły adres.
+    public static string Normalize(string s)
+    {
+        s = (s ?? "").Trim().ToLowerInvariant();
+        s = Regex.Replace(s, @"^connect\s+", "");
+        s = Regex.Replace(s, @"^[a-z]+://", "").TrimEnd(new[] { '/' });
+        s = Regex.Replace(s, @"^connect/", "");
+        s = Regex.Replace(s, @"^(www\.)?cfx\.re/join/", "");
+        if (Regex.IsMatch(s, @"^[a-z0-9]{5,8}$")) return s;
+        Match m = Regex.Match(s, @"^([a-z0-9-]+(?:\.[a-z0-9-]+)+|localhost)(?::(\d{1,5}))?$");
+        if (!m.Success) return null;
+        int port = m.Groups[2].Success ? int.Parse(m.Groups[2].Value) : Cfg.DefaultPort;
+        return port < 1 || port > 65535 ? null : m.Groups[1].Value + ":" + port;
+    }
+
+    public static Status Get(string server)
+    {
+        return server.Contains(":") ? Direct(server) : ByCode(server);
+    }
+
+    // info.json bywa duży, a nazwa i rodzaj gry się nie zmieniają: pobieramy raz (po błędzie ponownie za 10 minut)
+    static string infoFor, infoName = "";
+    static bool infoRedM, infoOk;
+    static DateTime infoAt;
+    static Status Direct(string server)
+    {
+        Status st = Read(Json("http://" + server + "/dynamic.json"));
+        if (infoFor != server || (!infoOk && (DateTime.UtcNow - infoAt).TotalMinutes > 10))
+        {
+            infoFor = server; infoAt = DateTime.UtcNow; infoOk = infoRedM = false; infoName = "";
+            try
+            {
+                object o;
+                Dictionary<string, object> v = Json("http://" + server + "/info.json").TryGetValue("vars", out o) ? o as Dictionary<string, object> : null;
+                infoRedM = IsRedM(v);
+                if (v != null && v.TryGetValue("sv_projectName", out o)) infoName = Clean(Convert.ToString(o));
+                infoOk = true;
+            }
+            catch (Exception) { } // info.json bywa zablokowany; licznik działa bez niego
+        }
+        st.RedM = infoRedM;
+        if (st.Name == "default FXServer" && infoName != "") st.Name = infoName;
+        return st;
+    }
+
+    static Status ByCode(string code)
+    {
+        Exception last = null;
+        foreach (string api in Cfg.Api)
+        {
+            try
+            {
+                Dictionary<string, object> root = Json(api + code);
+                object o;
+                Dictionary<string, object> d = root.TryGetValue("Data", out o) ? o as Dictionary<string, object> : null;
+                if (d == null) throw new Exception("Brak pola Data w odpowiedzi API");
+                Status st = Read(d);
+                if (d.TryGetValue("vars", out o)) st.RedM = IsRedM(o);
+                return st;
+            }
+            catch (WebException e)
+            {
+                HttpWebResponse r = e.Response as HttpWebResponse;
+                if (r != null && r.StatusCode == HttpStatusCode.NotFound) return new Status { NotFound = true };
+                last = e;
+            }
+            catch (Exception e) { last = e; }
+        }
+        throw last;
+    }
+
+    static bool IsRedM(object vars)
+    {
+        Dictionary<string, object> v = vars as Dictionary<string, object>;
+        object g;
+        return v != null && v.TryGetValue("gamename", out g) && Convert.ToString(g) == "rdr3";
+    }
+
+    static Status Read(Dictionary<string, object> d)
+    {
+        object o;
+        if (!d.TryGetValue("clients", out o)) throw new Exception("Brak pola clients w odpowiedzi");
+        Status st = new Status { Ok = true, Players = Convert.ToInt32(o) };
+        if (d.TryGetValue("sv_maxclients", out o) || d.TryGetValue("svMaxclients", out o)) st.Max = Convert.ToInt32(o);
+        if (d.TryGetValue("hostname", out o)) st.Name = Clean(Convert.ToString(o));
+        return st;
+    }
+
+    static string Clean(string s) // bez kodów kolorów ^1 i nowych linii
+    {
+        s = Regex.Replace(s ?? "", @"\^[0-9]", "");
+        s = Regex.Replace(s, @"\s+", " ").Trim();
+        return s.Length > 100 ? s.Substring(0, 100) : s;
+    }
+
+    // Obcy serwer nie może zapchać pamięci ani trzymać połączenia bez końca.
+    public static byte[] ReadLimited(Stream s, int maxBytes, int maxMs)
+    {
+        Stopwatch t = Stopwatch.StartNew();
+        using (MemoryStream m = new MemoryStream())
+        {
+            byte[] b = new byte[65536];
+            for (int n; (n = s.Read(b, 0, b.Length)) > 0; )
+            {
+                m.Write(b, 0, n);
+                if (m.Length > maxBytes) throw new IOException("Odpowiedź jest za duża");
+                if (t.ElapsedMilliseconds > maxMs) throw new IOException("Odpowiedź trwa za długo");
+            }
+            return m.ToArray();
+        }
+    }
+
+    static Dictionary<string, object> Json(string url)
+    {
+        HttpWebRequest r = (HttpWebRequest)WebRequest.Create(url);
+        r.Timeout = r.ReadWriteTimeout = Cfg.TimeoutMs;
+        r.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) FiveMWidget/1.0";
+        r.Accept = "application/json";
+        r.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+        using (WebResponse res = r.GetResponse())
+        using (Stream s = res.GetResponseStream())
+        {
+            Dictionary<string, object> d = MiniJson.Parse(Encoding.UTF8.GetString(ReadLimited(s, Cfg.MaxJsonBytes, 3 * Cfg.TimeoutMs)).TrimStart(new[] { '\uFEFF' }));
+            if (d == null) throw new Exception("Zła odpowiedź: " + url);
+            return d;
+        }
+    }
+}
+
+class Battery
+{
+    public string Id, Name;
+    public string Kind = "inne";  // mysz, klawiatura, sluchawki, pad, inne
+    public int Percent;          // -1 = nieznany
+    public ushort Pid;
+    public string Label { get { return Percent < 0 ? "?" : Percent + "%"; } }
+    public bool Charging;
+    public DateTime Seen = DateTime.Now, Rise = DateTime.MinValue;
+    public bool GuessCharging, Cable, WasCable, Asleep, RoseAsleep;
+}
+
+// Odczyt baterii urządzeń bezprzewodowych: Bluetooth (dane z Windows), Logitech (HID++), pady Xbox (XInput).
+static class Batteries
+{
+    static readonly Dictionary<string, Battery> known = new Dictionary<string, Battery>();
+    static readonly StringBuilder report = new StringBuilder();
+
+    public static List<Battery> Scan()
+    {
+        report.Length = 0;
+        hid = null;
+        List<Battery> now = new List<Battery>();
+        Step("Bluetooth", now, Bluetooth);
+        Step("Logitech", now, Logitech);
+        missing = false;
+        Step("Rongyuan", now, Rongyuan);
+        Step("SteelSeries", now, SteelSeries);
+        Step("Klawiatura", now, GamingKb);
+        Step("Katalog", now, FromCatalog);
+        Step("Razer", now, Razer);
+        Step("CompX", now, Compx);
+        Step("PlayStation", now, PlayStation);
+        Step("Pady", now, Pads);
+        foreach (Battery b in now) Note("WYNIK: " + b.Name + " | " + b.Kind + " | " + b.Percent + "%" + (b.Charging ? " | ładuje się" : ""));
+
+        // kabel odpięty, a odbiornik jeszcze się nie odezwał: od razu gasimy błyskawicę
+        foreach (Battery b in known.Values) if (b.Cable) { b.Cable = b.Charging = false; b.WasCable = true; b.Seen = DateTime.Now; }
+        foreach (Battery b in now)
+        {
+            Battery old;
+            known.TryGetValue(b.Id, out old);
+            if (b.GuessCharging) GuessCharge(old != null && old.WasCable ? null : old, b, DateTime.Now);
+            known[b.Id] = b;
+        }
+        Cfg.Report(report.ToString());
+        return Collect();
+    }
+
+    // Odbiornik nie mówi, czy mysz się ładuje. Poznajemy to po podłączonym kablu albo po rosnącym poziomie.
+    public static void GuessCharge(Battery old, Battery b, DateTime now)
+    {
+        if (old != null && !old.Cable) // po odpięciu kabla wyższy procent to skutek, a nie oznaka ładowania
+        {
+            b.Rise = old.Rise; b.RoseAsleep = old.RoseAsleep;
+            if (b.Percent > old.Percent && (now - old.Seen).TotalMinutes < 10 && b.Asleep) { b.Rise = now; b.RoseAsleep = b.Asleep; }
+            else if (b.Percent != old.Percent) b.Rise = DateTime.MinValue; // skok u myszy w ręce: wróciła z ładowania, już się nie ładuje
+        }
+        if (b.RoseAsleep && !b.Asleep) b.Rise = DateTime.MinValue; // zdjęta z ładowania i znów w ręce
+        b.Charging = b.Cable || (b.Percent < 100 && (now - b.Rise).TotalMinutes < Cfg.ChargeHoldMinutes);
+    }
+
+    // Tania kontrola: Windows oddaje listę podłączonych urządzeń HID jednym wywołaniem, bez otwierania czegokolwiek.
+    static string plugged;
+    static int again;          // tyle razy powtórzyć pełne sprawdzenie, bo nowe urządzenie nie od razu odpowiada
+    static DateTime nextQuick, nextRetry = DateTime.UtcNow.AddSeconds(30);
+    static bool missing;       // znane urządzenie nie odpowiedziało
+    static int retries = 10;
+    public static List<Battery> Watch()
+    {
+        string p = Hid.Present();
+        if (p != null && p != plugged)
+        {
+            bool first = plugged == null;
+            plugged = p;
+            if (!first)
+            {
+                List<string> ids = new List<string>();
+                foreach (Match m in Regex.Matches(p, @"vid_3151&pid_([0-9a-f]{4})", RegexOptions.IgnoreCase)) if (!ids.Contains(m.Groups[1].Value)) ids.Add(m.Groups[1].Value);
+                Cfg.History("USB: " + (ids.Count == 0 ? "brak myszy i odbiornika" : string.Join(", ", ids.ToArray())));
+                again = 3;
+                retries = 10;
+            }
+        }
+        if (again > 0) { again--; return Scan(); }
+        if (missing && retries > 0 && DateTime.UtcNow > nextRetry) // urządzenie jest, ale śpi: ponawiamy co 30 s, najwyżej 10 razy
+        {
+            retries--;
+            nextRetry = DateTime.UtcNow.AddSeconds(30);
+            return Scan();
+        }
+        if (DateTime.UtcNow < nextQuick) return null;
+        nextQuick = DateTime.UtcNow.AddSeconds(Cfg.MouseSeconds - .5);
+        return Quick();
+    }
+
+    // Szybkie sprawdzenie samej myszy: jedno pytanie do odbiornika, bez szukania urządzeń.
+    static List<Battery> Quick()
+    {
+        bool any = false;
+        foreach (Hid.Info d in new List<Hid.Info>(receivers.Values))
+        {
+            Battery old, b = AskRongyuan(d, 1);
+            if (b == null) continue;
+            if (known.TryGetValue(b.Id, out old)) b.Cable = old.Cable; // zmianę kabla zgłasza Windows, wtedy robimy pełne sprawdzenie
+            GuessCharge(old != null && old.WasCable ? null : old, b, DateTime.Now);
+            known[b.Id] = b;
+            any = true;
+        }
+        return any ? Collect() : null;
+    }
+
+    static List<Battery> Collect()
+    {
+        List<Battery> all = new List<Battery>();
+        foreach (string id in new List<string>(known.Keys))
+        {
+            Battery b = known[id];
+            // uśpiona mysz nie odpowiada, więc przez jakiś czas pokazujemy ostatni odczyt
+            if (!b.Cable && (DateTime.Now - b.Seen).TotalMinutes > Cfg.BatteryKeepMinutes) { known.Remove(id); continue; }
+            if (!all.Exists(delegate(Battery o) { return o.Name == b.Name; })) all.Add(b);
+        }
+        all.Sort(delegate(Battery a, Battery b) { return string.CompareOrdinal(a.Id, b.Id); });
+        return all;
+    }
+
+    static void Step(string name, List<Battery> res, Action<List<Battery>> f)
+    {
+        try { f(res); }
+        catch (Exception e) { Note(name + ": błąd " + e.Message); Cfg.Log(e); }
+    }
+    static List<Hid.Info> hid; // lista urządzeń USB pobierana raz na sprawdzenie
+    static List<Hid.Info> HidNow() { return hid ?? (hid = Hid.List()); }
+    static readonly Dictionary<string, DateTime> noBattery = new Dictionary<string, DateTime>(); // np. słuchawki na kablu
+    static void Note(string s) { report.AppendLine(s); }
+
+    public static string KindFromName(string n)
+    {
+        n = n.ToLowerInvariant();
+        if (Regex.IsMatch(n, "mouse|mysz|superlight|trackball|mx master|mx anywhere|viper|deathadder|basilisk")) return "mysz";
+        if (Regex.IsMatch(n, "keyboard|klawiatur|keys|keychron")) return "klawiatura";
+        if (Regex.IsMatch(n, "controller|gamepad|dualsense|dualshock|xbox")) return "pad";
+        if (Regex.IsMatch(n, "headset|headphone|buds|airpods|słuchawk|hands-free|wh-|wf-|jbl|tune|freebuds|earphone")) return "sluchawki";
+        return "inne";
+    }
+
+    // ---- Bluetooth: poziom baterii, który zna sam Windows ----
+    static void Bluetooth(List<Battery> res)
+    {
+        Guid none = Guid.Empty;
+        IntPtr set = Hid.SetupDiGetClassDevs(ref none, null, IntPtr.Zero, 0x2 | 0x4); // obecne, wszystkie klasy
+        if (set == new IntPtr(-1)) return;
+        try
+        {
+            Hid.DEVINFO di = Hid.DEVINFO.Create();
+            for (int i = 0; Hid.SetupDiEnumDeviceInfo(set, i, ref di); i++)
+            {
+                byte[] lvl = Hid.Prop(set, ref di, "104EA319-6EE2-4701-BD47-8DDBF425BBE5", 2);
+                if (lvl == null || lvl.Length != 1 || lvl[0] > 100) continue;
+                string name = Str(Hid.Prop(set, ref di, "A45C254E-DF1C-4EFD-8020-67D146A850E0", 14));  // FriendlyName
+                if (name == "") name = Str(Hid.Prop(set, ref di, "A45C254E-DF1C-4EFD-8020-67D146A850E0", 2)); // opis
+                if (name == "") name = "Bluetooth";
+                string kind = KindFromName(name);
+                name = Regex.Replace(name, @"\s*Hands-Free.*$", "", RegexOptions.IgnoreCase);
+                byte[] con = Hid.Prop(set, ref di, "83DA6326-97A6-4088-9453-A1923F573B29", 15); // czy połączone
+                bool off = con != null && con.Length == 1 && con[0] == 0;
+                Note("Bluetooth: " + name + " | " + lvl[0] + "%" + (off ? " | rozłączone" : ""));
+                if (!off) res.Add(new Battery { Id = "bt:" + name, Name = name, Kind = kind, Percent = lvl[0] });
+            }
+        }
+        finally { Hid.SetupDiDestroyDeviceInfoList(set); }
+    }
+    static string Str(byte[] b) { return b == null ? "" : Encoding.Unicode.GetString(b).TrimEnd(new[] { '\0' }).Trim(); }
+
+    // ---- Logitech przez odbiornik USB lub kabel ----
+    static void Logitech(List<Battery> res)
+    {
+        Dictionary<string, Hid.Info[]> groups = new Dictionary<string, Hid.Info[]>(); // [krótkie raporty, długie raporty]
+        foreach (Hid.Info d in HidNow())
+        {
+            if (d.Page < 0xFF00) continue;
+            Note(string.Format("HID: {0:X4}:{1:X4} strona {2:X4} użycie {3:X4} we {4} wy {5} | {6}", d.Vid, d.Pid, d.Page, d.Usage, d.In, d.Out, d.Product));
+            if (d.Vid != 0x046D) continue;
+            int slot = d.Out == 7 ? 0 : d.Out == 20 ? 1 : -1;
+            if (slot < 0) continue;
+            string key = Regex.Replace(d.Path.ToLowerInvariant(), @"&col[0-9a-f]+", "");
+            key = Regex.Replace(key, @"&[0-9a-f]{4}#\{", "#{");
+            if (!groups.ContainsKey(key)) groups[key] = new Hid.Info[2];
+            if (groups[key][slot] == null) groups[key][slot] = d;
+        }
+        foreach (KeyValuePair<string, Hid.Info[]> g in groups)
+        {
+            DateTime when;
+            if (noBattery.TryGetValue(g.Key, out when) && (DateTime.Now - when).TotalMinutes < 60) { Note("Logitech: pominięte, bez baterii"); continue; }
+            HidPP.VoltageCurve = Catalog.LogitechCurve((g.Value[1] ?? g.Value[0]).Pid);
+            using (HidLink link = new HidLink(g.Value[0], g.Value[1]))
+            {
+                if (!link.Ready) { Note("Logitech: nie można otworzyć urządzenia"); continue; }
+                foreach (byte index in new byte[] { 0xFF, 1, 2, 3, 4, 5, 6 })
+                {
+                    Battery b = HidPP.Read(link, index, Note);
+                    if (b == null && index == 0xFF && HidPP.Answered) { noBattery[g.Key] = DateTime.Now; break; }
+                    if (b == null) continue;
+                    b.Id = "logi:" + g.Key + ":" + index;
+                    res.Add(b);
+                    if (index == 0xFF) break;
+                }
+            }
+        }
+    }
+
+    // ---- odbiorniki Rongyuan (3151): Secret Gear, Attack Shark, AJAZZ i inne ----
+    // Protokół opisany w projektach battery-hub i ajazz-battery. Pytamy odbiornik, nie mysz, więc nie wpływa to na grę.
+    static readonly Dictionary<string, Hid.Info> receivers = new Dictionary<string, Hid.Info>();
+    static readonly Dictionary<string, string> lastRaw = new Dictionary<string, string>();
+
+    static void Rongyuan(List<Battery> res)
+    {
+        receivers.Clear();
+        foreach (Hid.Info d in HidNow())
+        {
+            if (d.Vid != 0x3151 || d.Page != 0xFFFF || d.Usage != 2 || d.Feature < 65) continue;
+            Battery b = AskRongyuan(d, 5);
+            Note(d.Product + ": " + (lastRaw.ContainsKey(d.Path) ? lastRaw[d.Path] : "brak odpowiedzi"));
+            if (b == null)
+            {
+                Battery was;
+                known.TryGetValue(IdOf(d), out was);
+                if (!IsWired(d, lastEcho, was)) { receivers[d.Path] = d; continue; } // odbiornik jeszcze milczy, zapytamy za chwilę
+                // Mysz na kablu nie podaje procentu, więc pokazujemy ostatni znany i błyskawicę.
+                Note(NameOf(d) + ": na kablu");
+                b = new Battery { Id = IdOf(d), Name = NameOf(d), Kind = "mysz", GuessCharging = true, Cable = true, Pid = was != null ? was.Pid : (ushort)0 };
+                b.Percent = was != null ? was.Percent : Cfg.LastLevel(b.Name);
+                if (was != null) { b.Seen = was.Seen; Cfg.SaveLevel(b.Name, b.Percent); }
+                res.Add(b);
+                continue;
+            }
+            b.Cable = HasCable(HidNow(), d);
+            receivers[d.Path] = d;
+            res.Add(b);
+        }
+    }
+
+    static string NameOf(Hid.Info d) { return d.Product == "" ? "Mysz" : d.Product; }
+    static string IdOf(Hid.Info d) { return "ry:" + NameOf(d); }
+    static bool lastEcho;
+
+    // Secret Gear ZX1 Ultra: odbiornik 5007 znika, a pojawia się mysz 4026, która na pytanie o baterię odsyła samo pytanie.
+    public static bool IsWired(Hid.Info d, bool echo, Battery was)
+    {
+        return echo && (d.Pid == 0x4026 || (was != null && was.Pid != 0 && was.Pid != d.Pid));
+    }
+
+    // Mysz na kablu zgłasza się w Windows jako osobne urządzenie tej samej firmy, z innym numerem niż odbiornik.
+    public static bool HasCable(List<Hid.Info> all, Hid.Info receiver)
+    {
+        return all.Exists(delegate(Hid.Info o)
+        {
+            if (o.Vid != receiver.Vid || o.Pid == receiver.Pid || KindFromName(o.Product) == "klawiatura") return false;
+            return o.Pid == receiver.Pid + 1 || (o.Product != "" && (o.Product.Contains(receiver.Product) || receiver.Product.Contains(o.Product)))
+                || (o.Page == 1 && o.Usage == 2 && !Regex.IsMatch(o.Product, "receiver|dongle|2\\.4g", RegexOptions.IgnoreCase));
+        });
+    }
+
+    static Battery AskRongyuan(Hid.Info d, int tries)
+    {
+        byte[] ask = new byte[d.Feature];
+        ask[1] = 0xF7; // stan baterii
+        ask[8] = 0x08; // suma kontrolna
+        for (int i = 0; i < tries; i++)
+        {
+            if (i > 0) Thread.Sleep(40);
+            byte[] f = Hid.FeatureQuery(d, ask);
+            lastEcho = f != null && f[1] == 0xF7;
+            string raw = f == null ? "brak odpowiedzi" : BitConverter.ToString(f, 0, 12), was;
+            if (!lastRaw.TryGetValue(d.Path, out was) || was != raw) { lastRaw[d.Path] = raw; Cfg.History(raw); }
+            Battery b = ParseRongyuan(f, NameOf(d));
+            if (b != null) { b.Id = IdOf(d); b.Pid = d.Pid; return b; }
+        }
+        return null;
+    }
+
+    // 00 <gotowe> <klawiatura %> <mysz %> <łącze klawiatury> <łącze myszy> .. <co sparowane: 1 klawiatura, 2 mysz>
+    public static Battery ParseRongyuan(byte[] f, string name)
+    {
+        if (f == null || f.Length < 8 || f[1] == 0xF7) return null;
+        bool keyboard = f[7] == 1 || (f[7] != 2 && KindFromName(name) == "klawiatura");
+        int level = keyboard ? f[2] : f[3];
+        if (level < 1 || level > 100) return null;
+        return new Battery { Name = name, Kind = keyboard ? "klawiatura" : "mysz", Percent = level, Asleep = (keyboard ? f[4] : f[5]) != 0, GuessCharging = true };
+    }
+
+    // ---- SteelSeries Aerox i Prime (protokół z projektów rivalcfg, battery-hub i BatteryHub) ----
+    static readonly ushort[] AeroxAir = { 0x1838, 0x1878, 0x1890, 0x1852, 0x185C, 0x1858, 0x1840, 0x1848, 0x1860 };   // odbiorniki
+    static readonly ushort[] AeroxCable = { 0x183A, 0x187A, 0x1892, 0x1854, 0x185E, 0x185A, 0x1842, 0x184A };         // ta sama mysz na kablu
+
+    static void SteelSeries(List<Battery> res)
+    {
+        foreach (bool cable in new[] { false, true }) // kabel na końcu, bo jego odczyt jest ważniejszy
+            foreach (Hid.Info d in HidNow())
+            {
+                if (d.Vid != 0x1038 || d.Page != 0xFFC0 || d.Usage != 1 || d.Out < 3 || Array.IndexOf(cable ? AeroxCable : AeroxAir, d.Pid) < 0) continue;
+                byte cmd = (byte)(cable ? 0x92 : 0xD2);
+                bool percent = d.Pid == 0x1890 || d.Pid == 0x1892;
+                string name = d.Product == "" ? "SteelSeries" : d.Product, id = "ss:" + (cable ? d.Pid - 2 : d.Pid).ToString("X4");
+                Battery b = null;
+                using (HidPipe pipe = new HidPipe(d))
+                    for (int i = 0; i < 3 && b == null && pipe.Ready; i++)
+                    {
+                        byte[] ask = new byte[d.Out];
+                        ask[1] = cmd;
+                        if (!pipe.Send(ask)) break;
+                        byte[] f = pipe.Wait(400, delegate(byte[] x) { return x.Length > 3 && x[1] == cmd; });
+                        Note(name + (cable ? " (kabel): " : ": ") + (f == null ? "brak odpowiedzi" : BitConverter.ToString(f, 0, Math.Min(8, f.Length))));
+                        b = ParseAerox(f, percent, cable);
+                    }
+                if (b == null) { missing = true; continue; }
+                Battery was;
+                if (b.Percent < 0 && known.TryGetValue(id, out was)) b.Percent = was.Percent;
+                b.Id = id; b.Name = name; b.Kind = "mysz"; b.Cable = cable;
+                res.RemoveAll(delegate(Battery o) { return o.Id == id; });
+                res.Add(b);
+            }
+    }
+
+    // 00 <polecenie> <stan> <procent>; starsze modele: 00 <polecenie> <ładowanie w najstarszym bicie, poziom co 5%>
+    public static Battery ParseAerox(byte[] f, bool percent, bool cable)
+    {
+        if (f == null || f.Length < 4) return null;
+        int state = f[2], level = f[3];
+        if (percent)
+        {
+            if (state > 2 || (!cable && state == 0 && level == 0)) return null; // mysz wyłączona
+            if (level > 100 && state == 0) return null;                          // jeszcze nieznany
+            return new Battery { Percent = level > 100 ? -1 : level, Charging = state != 0 };
+        }
+        int step = state & 0x7F;
+        if (step < 1 || step > 21) return null;
+        return new Battery { Percent = (step - 1) * 5, Charging = (state & 0x80) != 0 };
+    }
+
+    // ---- urządzenia z tabeli Catalog ----
+    static int Iface(Hid.Info d)
+    {
+        Match m = Regex.Match(d.Path, @"mi_([0-9a-f]{2})", RegexOptions.IgnoreCase);
+        return m.Success ? Convert.ToInt32(m.Groups[1].Value, 16) : 0;
+    }
+    static bool Generic(string p) { return p.Length < 4 || Regex.IsMatch(p, @"receiver|dongle|2\.4g|^usb|wireless device|gaming mouse$", RegexOptions.IgnoreCase); }
+    static byte[] Bare(byte[] f) { if (f == null || f.Length < 2 || f[0] != 0) return f; byte[] r = new byte[f.Length - 1]; Array.Copy(f, 1, r, 0, r.Length); return r; }
+    static byte[] Fit(byte[] ask, int size) // Windows przyjmuje raport tylko o dokładnej długości
+    {
+        if (size <= 0) return null;
+        for (int i = size; i < ask.Length; i++) if (ask[i] != 0) return null;
+        byte[] r = new byte[size];
+        Array.Copy(ask, r, Math.Min(size, ask.Length));
+        return r;
+    }
+
+    static void FromCatalog(List<Battery> res)
+    {
+        foreach (bool wired in new[] { false, true }) // kabel na końcu, bo jego odczyt jest ważniejszy
+            foreach (Model m in Catalog.All)
+            {
+                if (m.Wired != wired) continue;
+                foreach (int pid in m.Pids)
+                {
+                    List<Hid.Info> dev = HidNow().FindAll(delegate(Hid.Info d) { return d.Vid == m.Vid && d.Pid == pid; });
+                    if (dev.Count == 0) continue;
+                    List<Hid.Info> chans = new List<Hid.Info>();
+                    foreach (Chan c in m.Where ?? new[] { new Chan() })
+                        foreach (Hid.Info d in dev)
+                            if (!chans.Contains(d) && (m.Where == null ? d.Page >= 0xFF00 : (c.Page < 0 || d.Page == c.Page) && (c.Usage < 0 || d.Usage == c.Usage) && (c.Iface < 0 || Iface(d) == c.Iface))) chans.Add(d);
+                    Talk t = null;
+                    Got got = Got.Nothing;
+                    foreach (Hid.Info d in chans)
+                    {
+                        t = new Talk { Pid = pid };
+                        got = Converse(d, m.Steps, t);
+                        if (got == Got.Nothing && m.Fallback != null) { t = new Talk { Pid = pid }; got = Converse(d, m.Fallback, t); }
+                        if (got != Got.Nothing) break;
+                    }
+                    Note(m.Name + ": " + (got == Got.Ok ? "odczytane" : got == Got.Off ? "wyłączone albo uśpione" : "brak odpowiedzi"));
+                    if (got == Got.Nothing) missing = true;
+                    if (got != Got.Ok || t.Percent < 0) continue;
+                    string product = dev[0].Product, id = "db:" + (m.Family ?? m.Name);
+                    res.RemoveAll(delegate(Battery o) { return o.Id == id; });
+                    res.Add(new Battery { Id = id, Name = Generic(product) ? m.Name : product, Kind = m.Kind, Percent = t.Percent, Charging = t.Charging == 1 || (wired && t.Charging < 0 && t.Percent < 100), Cable = wired });
+                }
+            }
+    }
+
+    static Got Converse(Hid.Info d, Step[] steps, Talk t)
+    {
+        using (HidPipe pipe = new HidPipe(d))
+            foreach (Step s in steps)
+            {
+                Got g = Got.Nothing;
+                byte[] ask = s.Make != null ? s.Make(t) : s.Ask;
+                if (s.Via == Via.Feature)
+                {
+                    ask = Fit(ask, d.Feature);
+                    if (ask != null)
+                        Hid.Features(d, ask, s.ReportId, s.Wait, s.Tries, delegate(byte[] f) { g = s.Parse(f, t); return g != Got.Nothing; });
+                }
+                else if (pipe.Ready)
+                {
+                    ask = Fit(ask, s.Via == Via.Report ? d.Out : d.Feature);
+                    if (ask != null && (s.Via == Via.Report ? pipe.Send(ask) : Hid.SetFeature(d, ask)))
+                        pipe.Wait(s.Timeout, delegate(byte[] f) { g = s.Parse(Bare(f), t); return g != Got.Nothing; });
+                }
+                if (g == Got.Ok || (s.Optional && (g == Got.Nothing || t.Percent >= 0))) continue;
+                return g;
+            }
+        return t.Percent >= 0 ? Got.Ok : Got.Nothing;
+    }
+
+    // ---- Razer, myszy i klawiatury: wspólny raport 90 bajtów, znany z OpenRazer ----
+    static void Razer(List<Battery> res)
+    {
+        foreach (string row in Catalog.Razer.Split('|'))
+        {
+            int pid = Convert.ToInt32(row.Substring(0, 4), 16);
+            byte tid = Convert.ToByte(row.Substring(4, 2), 16);
+            bool cable = row[6] == '*';
+            string model = "Razer " + row.Substring(cable ? 7 : 6);
+            List<Hid.Info> dev = HidNow().FindAll(delegate(Hid.Info d) { return d.Vid == 0x1532 && d.Pid == pid && d.Feature == 91; });
+            if (dev.Count == 0) continue;
+            dev.Sort(delegate(Hid.Info a, Hid.Info b) { int n = Iface(a) - Iface(b); return n != 0 ? n : (b.Page == 1 && b.Usage == 2 ? 1 : 0) - (a.Page == 1 && a.Usage == 2 ? 1 : 0); });
+            int level = -1, charge = -1;
+            foreach (Hid.Info d in dev)
+            {
+                level = AskRazer(d, tid, 0x80);
+                if (level < 0) continue;
+                if (level > 0) charge = AskRazer(d, tid, 0x84);
+                break;
+            }
+            Note(model + ": " + (level < 0 ? "brak odpowiedzi" : level == 0 ? "uśpione" : "odczytane"));
+            if (level <= 0) { missing = true; continue; }
+            string id = "rz:" + model;
+            res.RemoveAll(delegate(Battery o) { return o.Id == id; });
+            res.Add(new Battery { Id = id, Name = model, Kind = pid >= 0x0200 ? "klawiatura" : "mysz", Percent = Math.Max(1, (int)Math.Round(level * 100 / 255.0)), Charging = charge > 0, Cable = cable });
+        }
+    }
+    public static byte[] RazerFrame(byte tid, byte cmd)
+    {
+        byte[] r = new byte[91];                       // [0] numer raportu, dalej 90 bajtów
+        r[2] = tid; r[6] = 2; r[7] = 7; r[8] = cmd;
+        for (int i = 3; i < 89; i++) r[89] ^= r[i];
+        return r;
+    }
+    static int AskRazer(Hid.Info d, byte tid, byte cmd)
+    {
+        int v = -1;
+        for (int i = 0; i < 3 && v < 0; i++)
+            Hid.Features(d, RazerFrame(tid, cmd), 0, 40, 5, delegate(byte[] f)
+            {
+                if (f.Length < 91 || f[1] <= 1 || f[7] != 7 || f[8] != cmd) return false; // zajęty albo odpowiedź dla Synapse
+                if (f[1] == 2) v = f[10];
+                return true;
+            });
+        return v;
+    }
+
+    // ---- myszy na odbiornikach CompX ----
+    static void Compx(List<Battery> res)
+    {
+        Dictionary<int, List<Hid.Info>> devs = new Dictionary<int, List<Hid.Info>>();
+        foreach (Hid.Info d in HidNow())
+        {
+            int key = d.Vid << 16 | d.Pid;
+            if (!devs.ContainsKey(key)) devs[key] = new List<Hid.Info>();
+            devs[key].Add(d);
+        }
+        foreach (List<Hid.Info> dev in devs.Values)
+        {
+            if (!Catalog.IsCompx(dev)) continue;
+            Hid.Info cmd = dev.Find(delegate(Hid.Info d) { return d.Page == 0xFF02 && d.Usage == 2; }), back = dev.Find(delegate(Hid.Info d) { return d.Page == 0xFF01 && d.In >= 10; });
+            Talk t = new Talk { Pid = cmd.Pid };
+            bool asleep = false;
+            Func<byte[], bool> take = delegate(byte[] f)
+            {
+                if (Catalog.CompxAwake(f) == 0) asleep = true;
+                return Catalog.ParseCompx(f, t, cmd.Vid) == Got.Ok;
+            };
+            bool direct = cmd.In >= 10 && cmd.Out >= 17;
+            if (direct || back != null)
+            {
+                using (HidPipe pipe = new HidPipe(direct ? cmd : back))
+                using (HidPipe send = direct || cmd.Out < 17 ? null : new HidPipe(cmd))
+                    for (int i = 0; i < 4 && pipe.Ready && t.Percent < 0; i++) // układ często pomija pierwsze pytanie
+                        foreach (byte[] ask in new[] { Catalog.CompxStatus, Catalog.CompxBattery })
+                        {
+                            if (t.Percent >= 0) break;
+                            if (direct) pipe.Send(Fit(ask, cmd.Out));
+                            else if (cmd.Feature >= 17) Hid.SetFeature(cmd, Fit(ask, cmd.Feature));
+                            else if (send != null) send.Send(Fit(ask, cmd.Out));
+                            pipe.Wait(250, delegate(byte[] f) { return take(f); });
+                        }
+            }
+            else if (cmd.Feature >= 17)
+                for (int i = 0; i < 3 && t.Percent < 0; i++)
+                    Hid.Features(cmd, Fit(Catalog.CompxBattery, cmd.Feature), 8, 150, 3, delegate(byte[] f) { return take(f); });
+
+            string brand = cmd.Vid == 0x373B ? "ATK / VXE" : cmd.Vid == 0x3710 ? "Pulsar" : cmd.Vid == 0x391D ? "VGN" : cmd.Vid == 0x25A7 ? "Redragon" : cmd.Vid == 0x260D ? "DAREU" : "Mysz bezprzewodowa";
+            Note(brand + " (CompX): " + (t.Percent >= 0 ? "odczytane" : asleep ? "uśpiona" : "brak odpowiedzi"));
+            if (t.Percent < 0) { missing = true; continue; }
+            string id = "cx:" + cmd.Vid.ToString("X4");
+            bool ch = t.Charging == 1;
+            Battery had = res.Find(delegate(Battery o) { return o.Id == id; });
+            if (had != null && had.Charging) continue; // mysz na kablu ważniejsza od odbiornika
+            res.Remove(had);
+            res.Add(new Battery { Id = id, Name = Generic(cmd.Product) ? brand : cmd.Product, Kind = "mysz", Percent = t.Percent, Charging = ch });
+        }
+    }
+
+    // ---- pady PlayStation: bateria jest w zwykłych raportach pada, o nic nie pytamy ----
+    static void PlayStation(List<Battery> res)
+    {
+        int n = 0;
+        foreach (Hid.Info d in HidNow())
+        {
+            bool dual = d.Pid == 0x0CE6 || d.Pid == 0x0DF2, four = d.Pid == 0x05C4 || d.Pid == 0x09CC || d.Pid == 0x0BA0;
+            if (d.Vid != 0x054C || d.Page != 1 || d.Usage != 5 || (!dual && !four)) continue;
+            bool bt = d.Path.IndexOf("00001124-0000-1000-8000-00805f9b34fb", StringComparison.OrdinalIgnoreCase) >= 0;
+            Talk t = new Talk();
+            Got g = Got.Nothing;
+            using (HidPipe pipe = new HidPipe(d))
+                if (pipe.Ready) pipe.Wait(600, delegate(byte[] f) { g = dual ? Catalog.ParseDualSense(f, bt, t) : Catalog.ParseDualShock(f, bt, d.Pid == 0x0BA0, t); return g != Got.Nothing; });
+            string name = d.Pid == 0x0DF2 ? "DualSense Edge" : dual ? "DualSense" : "DualShock 4";
+            Note(name + ": " + (g == Got.Ok ? "odczytane" : bt ? "przez Bluetooth nie podaje baterii w tym trybie" : "brak odczytu"));
+            if (g == Got.Ok) res.Add(new Battery { Id = "ps:" + n++, Name = name, Kind = "pad", Percent = t.Percent, Charging = t.Charging == 1 });
+        }
+    }
+
+    static readonly string[] KbIds = { "258A:0150", "3554:FA09", "41E4:2001", "41E4:2004", "3837:201B", "391D:2A01", "391D:2A02", "258A:027B", "258A:024F", "258A:027F", "379A:A006" };
+
+    // ---- klawiatury na odbiorniku "Gaming KB" 258A:0150 (Royal Kludge, LEOBOG, Redragon i inne) ----
+    // Pytanie takie, jakie wysyła program Royal Kludge. Nie każda klawiatura z tym odbiornikiem odpowiada.
+    static void GamingKb(List<Battery> res)
+    {
+        foreach (Hid.Info d in HidNow())
+        {
+            if (Array.IndexOf(KbIds, d.Vid.ToString("X4") + ":" + d.Pid.ToString("X4")) < 0 || d.Page != 0xFF02 || d.Usage != 2 || d.Out != 20 || d.In != 20) continue;
+            byte[][] asks = { KbFrame(0x05, 0x01), KbFrame(0x4A, 0x01), KbFrame(0x4A, 0x00) }; // sesja i dwa warianty pytania o baterię
+            Battery b = null;
+            bool any = false;
+            using (HidPipe pipe = new HidPipe(d))
+                for (int way = 0; way < 2 && b == null && pipe.Ready; way++) // zwykły zapis, potem HidD_SetOutputReport
+                {
+                    foreach (byte[] a in asks)
+                    {
+                        if (way == 0) pipe.Send(a); else Hid.OutputReport(d, a);
+                        byte[] f = pipe.Wait(350, delegate(byte[] x)
+                        {
+                            int c = x.Length > 1 ? x[1] & 0x7F : 0;
+                            if (x[0] != 0x13 || (c != 0x4A && c != 0x0A && c != 0x05)) return false; // w raporcie tylko odpowiedzi o baterii i łączu
+                            any = true;
+                            Note("Gaming KB: " + BitConverter.ToString(x));
+                            return ParseKb(x) != null;
+                        });
+                        b = ParseKb(f);
+                        if (b != null) break;
+                    }
+                }
+            if (!any) Note("Gaming KB: brak odpowiedzi");
+            if (b == null) { missing = true; continue; }
+            b.Id = "kb:" + d.Vid.ToString("X4") + d.Pid.ToString("X4");
+            if (!Generic(d.Product) && d.Pid != 0x0150) b.Name = d.Product;
+            res.Add(b);
+        }
+    }
+
+    public static byte[] KbFrame(byte cmd, byte arg)
+    {
+        byte[] f = new byte[20];
+        f[0] = 0x13; f[1] = cmd; f[2] = arg;
+        f[19] = KbSum(f);
+        return f;
+    }
+    static byte KbSum(byte[] f) { int n = 0; for (int i = 0; i < 19; i++) n += f[i]; return (byte)n; }
+
+    public static Battery ParseKb(byte[] f)
+    {
+        if (f == null || f.Length < 20 || f[0] != 0x13 || f[19] != KbSum(f)) return null;
+        int level, flags;
+        if ((f[1] & 0x7F) == 0x4A && f[2] == 1 && f[3] == 0 && f[4] == 2) { level = f[5]; flags = f[6]; }
+        else if (f[1] == 0x0A && f[2] == 1 && f[4] == 4 && f[5] == 5) { level = f[6]; flags = f[7]; }
+        else return null;
+        if (level < 1 || level > 100) return null;
+        return new Battery { Name = "Klawiatura", Kind = "klawiatura", Percent = level, Charging = (flags & 0xF0) != 0 && (flags & 0x0F) == 0 };
+    }
+
+    // ---- pady Xbox: Windows podaje tylko 4 poziomy ----
+    [StructLayout(LayoutKind.Sequential)] struct XBAT { public byte Type, Level; }
+    [DllImport("xinput1_4.dll")] static extern int XInputGetBatteryInformation(int user, byte dev, out XBAT b);
+    static void Pads(List<Battery> res)
+    {
+        for (int i = 0; i < 4; i++)
+        {
+            XBAT b;
+            if (XInputGetBatteryInformation(i, 0, out b) != 0) continue;
+            Note("Pad " + (i + 1) + ": typ " + b.Type + " poziom " + b.Level);
+            if (b.Type != 2 && b.Type != 3) continue; // kabel albo brak danych
+            res.Add(new Battery { Id = "pad:" + i, Name = "Pad " + (i + 1) + " (ok.)", Kind = "pad", Percent = new[] { 5, 25, 60, 100 }[b.Level & 3] });
+        }
+    }
+}
+
+// Szacowanie czasu na baterii. Uczy się, ile procent urządzenie traci na godzinę używania komputera.
+// Czas liczy tylko wtedy, gdy ktoś rusza myszą lub pisze (także w grze), więc noc i przerwy nie psują wyniku.
+class Usage
+{
+    class Track { public double Drop, Hours, FromClock; public int From = -1, Last = -1; } // From = -1: czekamy na pierwszy spadek
+    readonly Dictionary<string, Track> all = new Dictionary<string, Track>();
+    public double Clock;                       // godziny używania, rosną przez cały czas
+    double dayHours; DateTime dayStart;        // do przeliczenia godzin na dni
+    const double MinDrop = 2, MinHours = 0.5;  // wcześniej wynik byłby zgadywaniem
+    const double SureDrop = 8;                 // do tego czasu wynik opisujemy jako wstępny
+
+    public Usage(DateTime now) { dayStart = now; }
+    public void Add(double hours) { Clock += hours; dayHours += hours; }
+
+    // Zwraca true, gdy jest co zapisać.
+    public bool Note(Battery b)
+    {
+        if (b.Percent < 0) return false;
+        Track t;
+        if (!all.TryGetValue(b.Name, out t)) all[b.Name] = t = new Track();
+        int last = t.Last;
+        if (b.Charging || last < 0 || b.Percent > last + 2) { t.From = -1; t.Last = b.Percent; return last != b.Percent; }
+        if (b.Percent >= last) return false;   // bez zmian albo drobne wahanie odczytu
+        t.Last = b.Percent;
+        if (t.From >= 0)                       // liczymy od spadku do spadku, bo początek pierwszego procentu jest nieznany
+        {
+            t.Drop += t.From - b.Percent;
+            t.Hours += Clock - t.FromClock;
+            if (t.Drop > 40) { t.Drop /= 2; t.Hours /= 2; } // nowsze pomiary ważą więcej
+        }
+        t.From = b.Percent; t.FromClock = Clock;
+        return true;
+    }
+
+    public double HoursLeft(Battery b)         // -1 = jeszcze za mało danych
+    {
+        Track t;
+        if (b.Percent < 0 || !all.TryGetValue(b.Name, out t) || t.Drop < MinDrop || t.Hours < MinHours) return -1;
+        return b.Percent * t.Hours / t.Drop;
+    }
+
+    public double Rate(string name)            // procent na godzinę, 0 = jeszcze nieznane
+    {
+        Track t;
+        return all.TryGetValue(name, out t) && t.Drop >= MinDrop && t.Hours >= MinHours ? t.Drop / t.Hours : 0;
+    }
+
+    public string Text(Battery b, DateTime now)
+    {
+        if (b.Charging || b.Percent < 0) return "";
+        double h = HoursLeft(b);
+        Track t;
+        all.TryGetValue(b.Name, out t);
+        if (h < 0)
+        {
+            double left = MinDrop - (t == null ? 0 : t.Drop) + (t == null || t.From < 0 ? 1 : 0); // pierwszy spadek tylko zaczyna pomiar
+            return left > 0 ? "uczę się, brakuje " + Math.Ceiling(left) + "% zużycia" : "uczę się, jeszcze kilkanaście minut";
+        }
+        string s = (t.Drop < SureDrop ? "wstępnie " : "") + (h < 1 ? "mniej niż godzina" : "ok. " + (h < 10 ? Math.Round(h) : h < 100 ? Math.Round(h / 5) * 5 : Math.Round(h / 10) * 10) + " godz. używania");
+        double days = (now - dayStart).TotalDays;
+        if (days >= 3 && dayHours > 1)
+        {
+            double d = h / (dayHours / days);
+            if (d >= 1.5) s += " (ok. " + Math.Round(d) + " dni)";
+        }
+        return s;
+    }
+
+    public string[] Save()
+    {
+        List<string> l = new List<string>();
+        CultureInfo c = CultureInfo.InvariantCulture;
+        l.Add("zegar|" + Clock.ToString("0.###", c) + "|" + dayHours.ToString("0.###", c) + "|" + dayStart.ToString("s", c));
+        foreach (KeyValuePair<string, Track> p in all)
+            l.Add("u|" + p.Key.Replace("|", " ") + "|" + p.Value.Drop.ToString("0.###", c) + "|" + p.Value.Hours.ToString("0.###", c) + "|" + p.Value.FromClock.ToString("0.###", c) + "|" + p.Value.From + "|" + p.Value.Last);
+        return l.ToArray();
+    }
+
+    public static Usage Load(string[] lines, DateTime now)
+    {
+        Usage u = new Usage(now);
+        CultureInfo c = CultureInfo.InvariantCulture;
+        foreach (string line in lines)
+        {
+            try
+            {
+                string[] p = line.Split('|');
+                if (p[0] == "zegar") { u.Clock = double.Parse(p[1], c); u.dayHours = double.Parse(p[2], c); u.dayStart = DateTime.Parse(p[3], c); }
+                else if (p[0] == "u") u.all[p[1]] = new Track { Drop = double.Parse(p[2], c), Hours = double.Parse(p[3], c), FromClock = double.Parse(p[4], c), From = int.Parse(p[5], c), Last = int.Parse(p[6], c) };
+            }
+            catch (Exception) { } // uszkodzona linia: uczymy się od nowa
+        }
+        double days = (now - u.dayStart).TotalDays;
+        if (days < 0 || days > 365) { u.dayStart = now; u.dayHours = 0; }
+        else if (days > 14) { u.dayStart = u.dayStart.AddDays(days / 2); u.dayHours /= 2; } // liczą się głównie ostatnie dwa tygodnie
+        return u;
+    }
+}
+
+interface ILink
+{
+    byte[] Ask(byte index, byte feature, byte func, params byte[] p); // parametry odpowiedzi albo null
+}
+
+// Protokół HID++ 2.0 (Logitech). Tylko odczyt, niczego nie zmienia w urządzeniu.
+static class HidPP
+{
+    public static int[] VoltageCurve; // dokładna krzywa dla znanych słuchawek
+    public static bool Answered; // urządzenie odpowiada, ale nie ma żadnej funkcji baterii
+    public static Battery Read(ILink link, byte index, Action<string> note)
+    {
+        Answered = false;
+        bool any = false;
+        if (link.Ask(index, 0, 1, 0, 0, 0xAA) == null) return null; // ping
+        Battery b = new Battery { Name = "Logitech" };
+
+        byte f = Feature(link, index, 0x0005);
+        if (f != 0)
+        {
+            byte[] r = link.Ask(index, f, 0);
+            int len = r == null ? 0 : r[0];
+            StringBuilder n = new StringBuilder();
+            while (n.Length < len)
+            {
+                r = link.Ask(index, f, 1, (byte)n.Length);
+                if (r == null) break;
+                int before = n.Length;
+                for (int i = 0; i < r.Length && n.Length < len && r[i] != 0; i++) n.Append((char)r[i]);
+                if (n.Length == before) break;
+            }
+            if (n.Length > 0) b.Name = n.ToString().Trim();
+            r = link.Ask(index, f, 2);
+            int t = r == null ? -1 : r[0];
+            b.Kind = t == 0 || t == 2 ? "klawiatura" : t == 3 || t == 4 || t == 5 ? "mysz" : t == 8 ? "sluchawki" : Batteries.KindFromName(b.Name);
+        }
+
+        if ((f = Feature(link, index, 0x1004)) != 0)
+        {
+            any = true;
+            byte[] r = link.Ask(index, f, 1);
+            if (r != null)
+            {
+                b.Percent = r[0] > 0 ? r[0] : (r[1] & 8) != 0 ? 100 : (r[1] & 4) != 0 ? 55 : (r[1] & 2) != 0 ? 20 : 5;
+                b.Charging = r[2] >= 1 && r[2] <= 3;
+                return Done(b, note, "1004");
+            }
+        }
+        if ((f = Feature(link, index, 0x1000)) != 0)
+        {
+            any = true;
+            byte[] r = link.Ask(index, f, 0);
+            if (r != null)
+            {
+                b.Charging = r[2] >= 1 && r[2] <= 4;
+                b.Percent = r[2] == 3 ? 100 : r[0];
+                if (b.Percent > 0) return Done(b, note, "1000"); // 0 = nieznany w trakcie ładowania
+            }
+        }
+        if ((f = Feature(link, index, 0x1001)) != 0)
+        {
+            any = true;
+            byte[] r = link.Ask(index, f, 0);
+            if (r != null)
+            {
+                b.Percent = FromVoltage(r[0] << 8 | r[1]);
+                b.Charging = (r[2] & 0x80) != 0;
+                return Done(b, note, "1001");
+            }
+        }
+        if ((f = Feature(link, index, 0x1F20)) != 0)
+        {
+            any = true;
+            byte[] r = link.Ask(index, f, 0);
+            if (r != null && (r[2] & 1) != 0)
+            {
+                b.Percent = VoltageCurve != null ? Catalog.FromCurve(r[0] << 8 | r[1], VoltageCurve) : FromVoltage(r[0] << 8 | r[1]);
+                b.Charging = (r[2] & 2) != 0;
+                return Done(b, note, "1F20");
+            }
+        }
+        Answered = !any && b.Name != "Logitech";
+        note("Logitech: " + b.Name + " odpowiada, ale nie podaje baterii");
+        return null;
+    }
+
+    static Battery Done(Battery b, Action<string> note, string how)
+    {
+        b.Percent = Math.Max(0, Math.Min(100, b.Percent));
+        note("Logitech: " + b.Name + " | " + b.Percent + "% | funkcja " + how);
+        return b;
+    }
+
+    static byte Feature(ILink link, byte index, int id)
+    {
+        byte[] r = link.Ask(index, 0, 0, (byte)(id >> 8), (byte)id);
+        return r == null ? (byte)0 : r[0];
+    }
+
+    // przybliżona krzywa rozładowania ogniwa litowego
+    public static int FromVoltage(int mv)
+    {
+        int[] v = { 3500, 3579, 3646, 3671, 3717, 3751, 3778, 3811, 3859, 3922, 3989, 4067, 4186 };
+        int[] p = { 0, 2, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 };
+        if (mv <= v[0]) return 0;
+        for (int i = 1; i < v.Length; i++)
+            if (mv <= v[i]) return p[i - 1] + (p[i] - p[i - 1]) * (mv - v[i - 1]) / (v[i] - v[i - 1]);
+        return 100;
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Protokoły urządzeń: przeniesione z projektu Battery Hub (github.com/battery-hub/battery-hub).
+// Same zapytania o baterię, bez zmiany jakichkolwiek ustawień urządzeń.
+// ---------------------------------------------------------------------------------------------
+static class Licence
+{
+    public const string BatteryHub = "MIT License\n\nCopyright (c) 2026 Battery Hub contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.";
+}
+
+enum Got { Nothing, Ok, Off }              // nie ta ramka / odczytane / urządzenie wyłączone
+enum Via { Report, Feature, FeatureThenReport }
+
+class Talk { public int Pid, Percent = -1, Charging = -1, Tag; } // Charging: -1 nieznane, 0 nie, 1 tak
+
+class Step
+{
+    public byte[] Ask;
+    public Func<Talk, byte[]> Make;        // zapytanie zależne od poprzedniej odpowiedzi
+    public Func<byte[], Talk, Got> Parse;
+    public Via Via = Via.Report;
+    public byte ReportId;
+    public int Wait = 50, Tries = 4, Timeout = 1200;
+    public bool Optional;
+}
+
+class Chan { public int Page = -1, Usage = -1, Iface = -1; }
+
+class Model
+{
+    public string Name, Family, Kind;
+    public int Vid; public int[] Pids;
+    public Chan[] Where;                   // null = każda kolekcja producenta
+    public Step[] Steps, Fallback;
+    public bool Wired;
+}
+
+static class Catalog
+{
+    // ---- pomocnicze ----
+    static byte[] B(params int[] v) { byte[] r = new byte[v.Length]; for (int i = 0; i < v.Length; i++) r[i] = (byte)v[i]; return r; }
+    static byte[] Pad(int n, params int[] v) { byte[] r = B(v); Array.Resize(ref r, Math.Max(n, r.Length)); return r; }
+    static int[] P(params int[] v) { return v; }
+    static Chan C(int page, int usage, int iface) { return new Chan { Page = page, Usage = usage, Iface = iface }; }
+    static Step S(byte[] ask, Func<byte[], Talk, Got> parse) { return new Step { Ask = ask, Parse = parse }; }
+    static Step Opt(Step s, int timeout) { s.Optional = true; s.Timeout = timeout; return s; }
+    static Got Level(Talk t, int v) { t.Percent = Math.Max(0, Math.Min(100, v)); return Got.Ok; }
+    static Got Level(Talk t, int v, bool charging) { t.Charging = charging ? 1 : 0; return Level(t, v); }
+    static Got Charge(Talk t, bool on) { t.Charging = on ? 1 : 0; return Got.Ok; }
+    static int Scale(int v, int min, int max) { return (int)Math.Floor(Math.Min(100.0, Math.Max(0.0, (v - min) * 100.0 / (max - min))) + .5); }
+    static int Curve(int mv, params int[] p) // pary: napięcie, procent (malejąco)
+    {
+        if (mv >= p[0]) return p[1];
+        for (int i = 2; i < p.Length; i += 2)
+            if (mv >= p[i]) return (int)Math.Floor(p[i + 1] + (double)(mv - p[i]) * (p[i - 1] - p[i + 1]) / (p[i - 2] - p[i]) + .5);
+        return 0;
+    }
+    static Model M(string name, string kind, int vid, int[] pids, Chan where, params Step[] steps)
+    {
+        return new Model { Name = name, Kind = kind, Vid = vid, Pids = pids, Where = where == null ? null : new[] { where }, Steps = steps };
+    }
+    static Model Cable(Model m, string family) { m.Wired = true; m.Family = family; return m; }
+    static Model Again(Model m, params Step[] steps) { m.Fallback = steps; return m; }
+    const string H = "sluchawki", Mo = "mysz", K = "klawiatura", G = "pad";
+
+    // ---- SteelSeries ----
+    static readonly Chan Nova = C(0xFFC0, 1, 3);
+    static readonly int[] NovaSteps = P(0x2202, 0x2206, 0x220A, 0x223A, 0x227A, 0x22A4); // podają poziom 0-4
+    static Got NovaWireless(byte[] f, Talk t)
+    {
+        if (f.Length < 5 || f[0] != 0xB0) return Got.Nothing;
+        return f[1] != 3 ? Got.Off : Level(t, f[3], f[4] == 1);
+    }
+    static Got Nova7(byte[] f, Talk t)
+    {
+        if (f.Length < 4 || f[0] != 0xB0) return Got.Nothing;
+        if (f[1] == 1 || f[1] == 2 || f[3] == 0) return Got.Off;
+        return Level(t, Array.IndexOf(NovaSteps, t.Pid) >= 0 ? Scale(f[2], 0, 4) : f[2], f[3] == 1 || f[3] == 2);
+    }
+    static Step Arctis7()
+    {
+        return S(B(6, 0x18), delegate(byte[] f, Talk t) { return f.Length < 3 || f[0] != 6 || f[1] != 0x18 ? Got.Nothing : f[2] == 0 ? Got.Off : Level(t, f[2]); });
+    }
+    static Got Aerox(byte[] f, Talk t)
+    {
+        if (f.Length < 2) return Got.Nothing;
+        int v = ((f[1] & 0x7F) - 1) * 5;
+        return v < 0 || v > 100 ? Got.Off : Level(t, v, (f[1] & 0x80) != 0);
+    }
+
+    // ---- HyperX ----
+    static Got HxCharge(Talk t, int s) { return s == 1 ? Charge(t, true) : s == 2 ? Charge(t, false) : Got.Nothing; }
+    static int FlightLevel(int mv) { return Curve(mv, 3975, 100, 3900, 80, 3800, 50, 3700, 25, 3648, 8, 0, 0); }
+    static Step[] Cloud3()
+    {
+        return new[] {
+            S(Pad(52, 0x66, 0x89), delegate(byte[] f, Talk t) { return f.Length < 5 || f[0] != 0x66 || f[1] != 0x89 || (f[2] == 0 && f[3] == 0 && f[4] == 0) ? Got.Nothing : f[4] > 100 ? Got.Off : Level(t, f[4]); }),
+            Opt(S(Pad(52, 0x66, 0x8A), delegate(byte[] f, Talk t) { return f.Length < 3 || f[0] != 0x66 || (f[1] != 0x8A && f[1] != 0x0C) ? Got.Nothing : HxCharge(t, f[2]); }), 400) };
+    }
+    static Step[] Cloud2(int len)
+    {
+        return new[] {
+            S(Pad(len, 6, 0xFF, 0xBB, 2, 0), delegate(byte[] f, Talk t) { return f.Length < 8 || f[0] != 6 || f[1] != 0xFF || f[2] != 0xBB || f[3] != 2 || (f[5] == 0 && f[6] == 0 && f[7] == 0) || f[7] > 100 ? Got.Nothing : Level(t, f[7]); }),
+            S(Pad(len, 6, 0xFF, 0xBB, 3, 0), delegate(byte[] f, Talk t) { return f.Length < 8 || f[0] != 6 || f[1] != 0xFF || f[2] != 0xBB || f[3] != 3 ? Got.Nothing : Charge(t, f[4] == 1); }) };
+    }
+    static Step Alpha(int cmd, Func<byte[], Talk, Got> parse)
+    {
+        return S(Pad(31, 0x21, 0xBB, cmd), delegate(byte[] f, Talk t) { return f.Length < 4 || f[0] != 0x21 || f[1] != 0xBB || f[2] != cmd ? Got.Nothing : parse(f, t); });
+    }
+    static Step Alpha2Link() { return S(Pad(64, 0x52, 1), delegate(byte[] f, Talk t) { return f.Length < 3 || f[0] != 0x53 || f[1] != 1 ? Got.Nothing : f[2] != 0 ? Got.Ok : Got.Off; }); }
+    static Step Alpha2Level() { return S(Pad(64, 0x50, 2), delegate(byte[] f, Talk t) { return f.Length < 4 || f[0] != 0x51 || f[1] != 2 || f[2] < 1 || f[2] > 100 ? Got.Nothing : Level(t, f[2], f[3] == 1); }); }
+    static Step Flight()
+    {
+        return S(Pad(20, 0x21, 0xFF, 5), delegate(byte[] f, Talk t)
+        {
+            if (f.Length != 15 && f.Length != 20) return Got.Nothing;
+            int mv = f[3] << 8 | f[4];
+            return mv < 3000 ? Got.Nothing : Level(t, FlightLevel(mv), mv > 0x100B);
+        });
+    }
+    static Step Avnera(int wait, int tries, byte[] ask, Func<byte[], Talk, Got> parse)
+    {
+        Array.Resize(ref ask, 64);
+        return new Step { Via = Via.Feature, Ask = ask, ReportId = 0xFF, Wait = wait, Tries = tries, Parse = parse };
+    }
+    static Step[] HxCore()
+    {
+        Step link = Avnera(20, 10, B(0xFF, 7, 0, 0xFD, 4, 0, 0, 2, 0x82, 3, 5, 0x29, 0x0F, 0, 0, 3, 0x68, 0x10), delegate(byte[] f, Talk t)
+        { return f.Length < 13 || f[0] != 0xFF || f[1] != 0x0C || f[2] != 5 ? Got.Nothing : f[11] == 1 ? Got.Ok : f[11] == 3 ? Got.Off : Got.Nothing; });
+        link.Optional = true;
+        return new[] { link, Avnera(20, 8, B(0xFF, 7, 0, 0xFD, 4, 0x0C, 0xF1, 2, 1, 4, 0xF0, 0x0C), delegate(byte[] f, Talk t)
+        {
+            if (f.Length < 13 || f[0] != 0xFF || f[1] != 0x12 || f[3] != 0xFE) return Got.Nothing;
+            int mv = f[11] | f[12] << 8;
+            return mv < 2500 || mv > 4500 ? (mv == 0 ? Got.Off : Got.Nothing) : Level(t, FlightLevel(mv), f[9] == 5);
+        }) };
+    }
+    static Step FlightS(int cmd, Func<byte[], Talk, Got> parse) { return S(Pad(62, 6, 0, 2, 0, 0x9A, 0, 0, 0x68, 0x4A, 0x8E, 0x0A, 0, 0, 0, 0xBB, cmd), parse); }
+
+    // ---- Corsair ----
+    static Got Tenths(int v, Talk t) { return v >= 10 && v <= 1000 ? Level(t, (int)Math.Floor(v / 10.0 + .5)) : Got.Nothing; }
+    static Got Fine(int v, Talk t) { return Got.Ok; }
+    static Step Bragi(bool prefix, int target, int prop, Func<int, Talk, Got> parse)
+    {
+        return S(prefix ? Pad(65, 0, 2, target, 2, prop, 0) : Pad(64, 2, target, 2, prop, 0), delegate(byte[] f, Talk t)
+        {
+            if (f.Length < 6 || f[0] != 1 || f[2] != 2) return Got.Nothing;
+            if (f[1] != (target == 9 ? 1 : 0)) return f[3] == 5 ? Got.Off : Got.Nothing;
+            return f[3] == 5 ? Got.Off : f[3] == 0 ? parse(f[4] | f[5] << 8, t) : Got.Nothing;
+        });
+    }
+    static Step Olh(int target)
+    {
+        return S(Pad(65, 0, target, 2, 0x0F), delegate(byte[] f, Talk t)
+        { return f.Length < 5 || f[0] != target - 8 || f[1] != 2 ? Got.Nothing : f[2] == 5 ? Got.Off : f[2] == 0 ? Tenths(f[3] | f[4] << 8, t) : Got.Nothing; });
+    }
+    static Step Slip(int len, int end, int prop, Func<int, Talk, Got> parse)
+    {
+        return S(Pad(len, 0, end, 1, 1, 2, prop), delegate(byte[] f, Talk t)
+        { return f.Length < 7 || f[0] != end || f[2] != 1 || f[3] != 2 ? Got.Nothing : f[4] != 0 ? Got.Off : parse(f[5] | f[6] << 8, t); });
+    }
+    static Got BragiCharge(int v, Talk t) { return v == 1 ? Charge(t, true) : v == 2 || v == 3 ? Charge(t, false) : Got.Nothing; }
+
+    // ---- Razer, słuchawki ----
+    static byte[] RazerAsk(int cmd, int domain)
+    {
+        byte[] r = Pad(64, 2, 0, 0x60, 0, 0, 0, 4, 0, 0, domain, cmd);
+        for (int i = 0; i < 62; i++) r[62] ^= r[i];
+        return r;
+    }
+    static Step V3(int domain)
+    {
+        return S(RazerAsk(0x21, domain), delegate(byte[] f, Talk t)
+        {
+            return f.Length < 14 || f[0] != 2 || f[1] != 2 || f[2] != 0x60 || (f[9] != domain && f[9] != 0x80) || f[10] != 0x21 || (f[11] != 1 && f[11] != 2) || f[12] != 1
+                ? Got.Nothing : f[13] == 0 || f[13] > 100 ? Got.Off : Level(t, f[13]);
+        });
+    }
+    static Step Mtk(int domain)
+    {
+        return S(RazerAsk(0x21, domain), delegate(byte[] f, Talk t)
+        {
+            return f.Length < 14 || f[0] != 2 || (f[2] & 0xE0) != 0x60 || (f[9] != domain && f[9] != 0x80) || f[10] != 0x21 || (f[11] != 1 && f[11] != 2) || f[12] != 1
+                ? Got.Nothing : f[13] == 0 || f[13] > 100 ? Got.Off : Level(t, f[13]);
+        });
+    }
+    static Step RzCharge(int domain)
+    {
+        return Opt(S(RazerAsk(0x2A, domain), delegate(byte[] f, Talk t)
+        {
+            return f.Length < 14 || f[0] != 2 || (f[2] & 0xE0) != 0x60 || (f[9] != domain && f[9] != 0x80) || f[10] != 0x2A || (f[11] != 1 && f[11] != 2) || f[12] != 1 || f[13] > 1
+                ? Got.Nothing : Charge(t, f[13] == 1);
+        }), 600);
+    }
+    static int LiIon(int mv) { return Curve(mv, 4150, 100, 4000, 85, 3900, 70, 3800, 55, 3700, 35, 3600, 20, 3500, 8, 3320, 0); }
+    static Step Nari(bool essential)
+    {
+        return Avnera(100, 5, B(0xFF, 0x0A, 0, 0xFD, 4, 0x12, 0xF1, 2, 5), delegate(byte[] f, Talk t)
+        {
+            if (f.Length < (essential ? 15 : 14) || f[0] != 0xFF || f[1] != 0x0F || f[3] != 0xFE) return Got.Nothing;
+            int mv = f[12] << 8 | f[13];
+            if (mv == 0) return Got.Off;
+            bool nari = essential || t.Pid == 0x051C;
+            if (f[11] == 6 || (nari && f[9] == 6)) return Level(t, 100, false);
+            return Level(t, essential && f[14] >= 1 && f[14] <= 100 ? f[14] : LiIon(mv), f[11] == 9 || (nari && f[9] == 5));
+        });
+    }
+    static Step V3x(int cmd, Func<int, Talk, Got> parse)
+    {
+        byte[] r = Pad(64, 7, 0, 3, 0, 0, 0, 2, 7, cmd);
+        for (int i = 3; i < 61; i++) r[62] ^= r[i];
+        return new Step { Via = Via.Feature, Ask = r, ReportId = 7, Parse = delegate(byte[] f, Talk t)
+        {
+            if (f.Length < 63 || f[0] != 7 || f[1] != 2 || f[2] != 3 || f[7] != 7 || f[8] != cmd) return Got.Nothing;
+            byte x = 0;
+            for (int i = 3; i < 61; i++) x ^= f[i];
+            return x != f[62] ? Got.Nothing : parse(f[10], t);
+        } };
+    }
+
+    // ---- ASUS ----
+    static Got AsusMouse(byte[] f, Talk t)
+    {
+        int o = f[0] == 3 ? 1 : 0;
+        if (f.Length > o + 1 && f[o] == 0xFF && f[o + 1] == 0xAA) return Got.Off;
+        if (f.Length < 10 + o || f[o] != 0x12 || f[o + 1] != 7) return Got.Nothing;
+        bool ch = f[o + 9] != 0;
+        return f[o + 4] > 100 || (f[o + 4] == 0 && !ch) ? Got.Off : Level(t, f[o + 4], ch);
+    }
+    static Got AsusQuarters(byte[] f, Talk t)
+    {
+        Got g = AsusMouse(f, t);
+        if (g != Got.Ok) return g;
+        if (t.Percent > 4) { t.Percent = t.Charging = -1; return Got.Nothing; }
+        t.Percent *= 25;
+        return g;
+    }
+    static Got AsusKeys(byte[] f, Talk t, int at)
+    {
+        if (f.Length > 6 && ((f[0] == 0xFF && f[1] == 0xAA) || (f[0] == 0x12 && f[5] == 0xFF && f[6] == 0xAA))) return Got.Off;
+        return f.Length < Math.Max(9, at + 1) || f[0] != 0x12 || f[1] != 1 || f[at] < 1 || f[at] > 100 ? Got.Nothing : Level(t, f[at], f[8] == 1);
+    }
+
+    // ---- Logitech, nowsze słuchawki ("Centurion") ----
+    static readonly Chan Cent = C(0xFFA0, 1, 3);
+    static bool CentOff(byte[] f) { return f[1] == 5 && f[4] == 0 && f[6] == 0; }
+
+    static Step Fusion(int reg, Func<int, Talk, Got> parse)
+    {
+        byte[] r = new byte[65];
+        r[2] = 8; r[3] = (byte)reg; r[4] = 1;
+        int sum = 0;
+        for (int i = 1; i < 63; i++) sum += r[i];
+        r[63] = (byte)sum; r[64] = (byte)(sum >> 8);
+        return new Step { Via = Via.Feature, Ask = r, Wait = 20, Tries = 25, Parse = delegate(byte[] f, Talk t)
+        { return f.Length < 8 || f[2] != 8 || f[3] != reg ? Got.Nothing : f[1] == 5 ? Got.Off : f[1] != 1 ? Got.Nothing : parse(f[7], t); } };
+    }
+
+    public static readonly List<Model> All = Build();
+
+    static List<Model> Build()
+    {
+        const int SS = 0x1038, HP = 0x03F0, KG = 0x0951, CO = 0x1B1C, RZ = 0x1532, AS = 0x0B05, LG = 0x046D;
+        List<Model> l = new List<Model>();
+        byte[] status = B(0, 0xB0);
+
+        // SteelSeries, słuchawki
+        l.Add(M("SteelSeries Arctis 1", H, SS, P(0x12B3, 0x12B6, 0x12D5, 0x12D7), C(0xFF43, 0x202, 3), S(B(6, 0x12), delegate(byte[] f, Talk t)
+        { return f.Length < 4 || f[0] != 6 || f[1] != 0x12 ? Got.Nothing : f[2] == 1 ? Got.Off : Level(t, f[3]); })));
+        l.Add(M("SteelSeries Arctis 7", H, SS, P(0x1252, 0x1260, 0x1280), C(0xFF43, 0x202, 5), Arctis7()));
+        l.Add(M("SteelSeries Arctis 7", H, SS, P(0x12AD), C(0xFF43, 0x202, 5), Opt(S(B(6, 0x14), delegate(byte[] f, Talk t)
+        { return f.Length < 3 || f[0] != 6 || f[1] != 0x14 ? Got.Nothing : f[2] == 3 ? Got.Ok : Got.Off; }), 600), Arctis7()));
+        l.Add(M("SteelSeries Arctis 7+", H, SS, P(0x220E, 0x2212, 0x2216, 0x2236), Nova, S(status, delegate(byte[] f, Talk t)
+        { return f.Length < 4 || f[0] != 0xB0 ? Got.Nothing : f[1] == 1 || f[1] == 2 ? Got.Off : Level(t, Scale(f[2], 0, 4), f[3] == 1); })));
+        l.Add(M("SteelSeries Arctis 9", H, SS, P(0x12C2, 0x12C4), C(-1, -1, 0), S(B(0, 0x20), delegate(byte[] f, Talk t)
+        { return f.Length < 5 ? Got.Nothing : f[0] == 0x55 || f[0] == 3 || (f[0] == 0xAA && f[1] != 1) ? Got.Off : f[0] != 0xAA ? Got.Nothing : f[4] == 0xFF ? Got.Off : Level(t, Scale(f[3], 0x64, 0x9A), f[4] == 1); })));
+        l.Add(M("SteelSeries Arctis Nova 5", H, SS, P(0x2269, 0x226D, 0x2232, 0x2253, 0x2255, 0x2264), Nova, S(status, NovaWireless)));
+        l.Add(M("SteelSeries Arctis Nova 7", H, SS, P(0x2202, 0x2206, 0x223A, 0x2258, 0x227A, 0x227E, 0x229E, 0x22A1, 0x22A4, 0x22A5, 0x22A9, 0x22AD, 0x220A, 0x22A7, 0x2298), Nova, S(status, Nova7)));
+        Model pro = M("SteelSeries Arctis Nova Pro", H, SS, P(0x12E0, 0x12E5, 0x225D), C(0xFFC0, -1, 4), S(B(6, 0xB0), delegate(byte[] f, Talk t)
+        { return f.Length < 16 || f[0] != 6 || f[1] != 0xB0 ? Got.Nothing : f[15] == 1 ? Got.Off : f[6] > 8 || (f[6] == 0 && f[15] == 0) ? Got.Nothing : Level(t, Scale(f[6], 0, 8), f[15] == 2); }));
+        l.Add(pro);
+        l.Add(M("SteelSeries Arctis Nova Pro Omni", H, SS, P(0x2290, 0x2244), Nova, S(Pad(64, 1, 0xB0), delegate(byte[] f, Talk t)
+        {
+            return f.Length < 16 || f[0] != 1 || f[1] != 0xB0 ? Got.Nothing : f[14] == 1 || (t.Pid == 0x2290 && (f[14] == 2 || f[14] == 4)) ? Got.Off
+                : f[6] > 100 ? Got.Nothing : f[15] == 1 || f[6] == 0 ? Got.Off : Level(t, f[6], f[15] == 2);
+        })));
+        l.Add(M("SteelSeries Arctis GameBuds", H, SS, P(0x230A), Nova, S(status, delegate(byte[] f, Talk t)
+        {
+            if (f.Length < 7 || f[0] != 0xB0) return Got.Nothing;
+            int v = 101;
+            for (int i = 0; i < 2; i++) if (f[3 + i] == 3 && f[5 + i] >= 1 && f[5 + i] <= 100) v = Math.Min(v, f[5 + i]);
+            return v > 100 ? Got.Off : Level(t, v, false);
+        })));
+        // SteelSeries, klawiatury i myszy (Aerox i Prime obsługuje osobna funkcja)
+        l.Add(M("SteelSeries Apex Pro Wireless", K, SS, P(0x1644, 0x1624, 0x1630), Nova,
+            S(Pad(65, 0, 0xBC), delegate(byte[] f, Talk t) { return f.Length < 2 || f[0] != 0xBC ? Got.Nothing : f[1] == 1 ? Got.Ok : Got.Off; }),
+            S(Pad(65, 0, 0xD2), delegate(byte[] f, Talk t) { return f.Length < 2 || f[0] != 0xD2 ? Got.Nothing : Aerox(f, t); })));
+        l.Add(Cable(M("SteelSeries Apex Pro Wireless", K, SS, P(0x1646, 0x1632), Nova, S(Pad(65, 0, 0x92), delegate(byte[] f, Talk t) { return f.Length < 2 || f[0] != 0x92 ? Got.Nothing : Aerox(f, t); })), null));
+        l.Add(M("SteelSeries Rival 650", Mo, SS, P(0x1726), C(-1, -1, 0), S(B(0, 0xAA, 1), delegate(byte[] f, Talk t)
+        { return f.Length < 3 ? Got.Nothing : f[0] == 0 || f[0] > 100 || (f[0] == 0x40 && f[1] == 0xFF) ? Got.Off : Level(t, f[0], f[2] != 0); })));
+        l.Add(M("SteelSeries Rival 3 Wireless", Mo, SS, P(0x1830, 0x1872), C(-1, -1, 3), S(B(0, 0xAA, 1), delegate(byte[] f, Talk t)
+        { return f.Length < 3 ? Got.Nothing : f[0] > 100 || f[1] == 0xFF ? Got.Off : f[0] == 0 || f[1] != 0 || (t.Pid == 0x1830 && f[2] > 1) ? Got.Nothing : Level(t, f[0], f[2] != 0); })));
+
+        // HyperX
+        l.Add(M("HyperX Cloud Alpha Wireless", H, HP, P(0x098D), null,
+            Alpha(3, delegate(byte[] f, Talk t) { return f[3] == 1 ? Got.Off : Got.Ok; }),
+            Alpha(0x0C, delegate(byte[] f, Talk t) { return Charge(t, f[3] == 1); }),
+            Alpha(0x0B, delegate(byte[] f, Talk t) { return f[3] > 0 ? Level(t, f[3]) : t.Charging == 1 ? Got.Ok : Got.Off; })));
+        l.Add(M("HyperX Cloud Flight", H, KG, P(0x16C4, 0x1723, 0x1749), null, Flight()));
+        l.Add(M("HyperX Cloud Flight", H, HP, P(0x0E90), null, Flight()));
+        l.Add(M("HyperX Cloud Flight S", H, KG, P(0x16EA, 0x16EB, 0x1718, 0x0B92), C(0xFF13, 1, -1),
+            FlightS(2, delegate(byte[] f, Talk t) { return f.Length < 8 || f[0] == 0x0A || f[2] != 0xBB || f[3] != 2 ? Got.Nothing : f[7] == 0 || f[7] > 100 ? Got.Off : Level(t, f[7]); }),
+            Opt(FlightS(3, delegate(byte[] f, Talk t) { return f.Length < 5 || f[0] == 0x0A || f[2] != 0xBB || f[3] != 3 ? Got.Nothing : HxCharge(t, f[4]); }), 400)));
+        l.Add(M("HyperX Cloud III Wireless", H, HP, P(0x05B7, 0x0C9D, 0x0FCC), C(0xFF13, 1, -1), Cloud3()));
+        l.Add(M("HyperX Cloud II Core Wireless", H, HP, P(0x0995, 0x0795, 0x069F), null, Cloud3()));
+        l.Add(M("HyperX Cloud III S Wireless", H, HP, P(0x06BE, 0x02CC), C(0x01C0, 1, -1),
+            S(Pad(52, 0x0C, 2, 3, 1, 0, 6), delegate(byte[] f, Talk t) { return f.Length < 9 || f[0] != 0x0C || f[5] != 6 || (f[6] == 0 && f[7] == 0 && f[8] == 0) ? Got.Nothing : f[6] > 100 ? Got.Off : Level(t, f[6]); }),
+            Opt(S(Pad(52, 0x0C, 2, 3, 1, 0, 0x48), delegate(byte[] f, Talk t) { return f.Length < 7 || f[0] != 0x0C || f[5] != 0x48 ? Got.Nothing : HxCharge(t, f[6]); }), 400)));
+        l.Add(M("HyperX Cloud II Wireless", H, HP, P(0x0696), C(0xFF90, 0x303, 0), Cloud2(52)));
+        l.Add(M("HyperX Cloud II Wireless", H, HP, P(0x018B), C(0xFF90, 0x303, -1), Cloud2(20)));
+        l.Add(M("HyperX Cloud Stinger 2 Wireless", H, HP, P(0x0D93), C(0xFF90, 0x303, -1), Cloud2(20)));
+        l.Add(M("HyperX Cloud Flight 2 Wireless", H, HP, P(0x0AC1), C(0xFF90, 0xFF00, -1), S(B(0x50, 2), delegate(byte[] f, Talk t)
+        {
+            if (f.Length >= 4 && f[0] == 0x51 && f[1] == 2 && f[2] >= 1 && f[2] <= 100) return Level(t, f[2], f[3] == 1);
+            return f.Length >= 4 && f[0] == 0xFB && f[1] == 0x13 && f[3] >= 1 && f[3] <= 100 ? Level(t, f[3]) : Got.Nothing;
+        })));
+        l.Add(M("HyperX Cloud Core Wireless", H, KG, P(0x173F, 0x1740), C(0xFF00, 1, -1), HxCore()));
+        l.Add(M("HyperX Cloud Stinger Core Wireless", H, KG, P(0x170B), C(0xFF00, 1, -1), HxCore()));
+        l.Add(M("HyperX Cloud Stinger Core Wireless", H, HP, P(0x0A93, 0x0A8E), C(0xFF00, 1, -1), HxCore()));
+        l.Add(M("HyperX Cloud Alpha 2 Wireless", H, HP, P(0x08BE), C(0xFF13, 0xFF00, -1), Alpha2Link(), Alpha2Level()));
+        l.Add(Again(M("HyperX Pulsefire Haste 2", Mo, HP, P(0x0F98, 0x0AB5), C(0xFF00, 1, -1), Alpha2Link(), Alpha2Level()), Alpha2Link(), Alpha2Level()));
+        l.Add(Cable(M("HyperX Pulsefire Haste 2", Mo, HP, P(0x0D97), C(0xFF00, 1, -1), Alpha2Level()), null));
+
+        // Corsair
+        l.Add(M("Corsair Void Wireless v2", H, CO, P(0x2A08, 0x0A97, 0x2A02, 0x2A03, 0x2A0F, 0x2A0C, 0x2A05, 0x2A12), C(0xFF42, 1, -1),
+            Bragi(false, 8, 0x13, Fine), Bragi(false, 8, 0x12, Fine), Bragi(false, 9, 0x12, Fine), Bragi(false, 9, 0x0F, Tenths)));
+        l.Add(Again(M("Corsair, mysz", Mo, CO, P(0x1BDC, 0x1B7F, 0x1BA6, 0x1B81, 0x1B66, 0x1B65, 0x2B00, 0x1B94), C(0xFF42, -1, -1), Olh(9)), Bragi(true, 8, 0x12, Fine), Bragi(true, 9, 0x0F, Tenths)));
+        l.Add(M("Corsair K65 PLUS Wireless", K, CO, P(0x2B07), C(0xFF42, 1, -1), Olh(9)));
+        l.Add(Again(Cable(M("Corsair, mysz", Mo, CO, P(0x1BB5, 0x1BD6, 0x1B80, 0x1B7E, 0x1B4C, 0x1B5E, 0x1BB8, 0x1BDB, 0x2B22, 0x1BF1, 0x2B08, 0x1BF2, 0x1BB2, 0x2B32, 0x2B2E, 0x1B98), C(0xFF42, 1, -1), Olh(8)), null), Bragi(true, 8, 0x0F, Tenths)));
+        l.Add(Again(Cable(M("Corsair, klawiatura", K, CO, P(0x2B02, 0x2B10, 0x2B11, 0x2B23, 0x1BAB, 0x1BB6, 0x2B04), C(0xFF42, 1, -1), Olh(8)), "Corsair K65 PLUS Wireless"), Bragi(true, 8, 0x0F, Tenths)));
+        l.Add(M("Corsair Virtuoso / HS80", H, CO, P(0x0A3E, 0x0A3D, 0x0A40, 0x0A64, 0x0A6B, 0x0A3F), C(0xFF42, 1, -1), Bragi(false, 9, 0x0F, Tenths)));
+        l.Add(Cable(M("Corsair Virtuoso / HS80", H, CO, P(0x0A69, 0x0A62), C(0xFF42, 1, -1), Bragi(false, 8, 0x0F, Tenths)), null));
+        l.Add(M("Corsair Void / Virtuoso", H, CO, P(0x1B1C, 0x1B27, 0x0A14, 0x0A16, 0x0A17, 0x0A1D, 0x0A1A, 0x1B2A, 0x1B23, 0x1B29, 0x0A55, 0x0A51, 0x0A52, 0x0A38, 0x0A4F, 0x0A2B, 0x0A75, 0x0A56), C(0xFFC5, 1, 3), S(B(0xC9, 0x64), delegate(byte[] f, Talk t)
+        { return f.Length < 5 || f[0] != 100 ? Got.Nothing : f[4] == 0 ? Got.Off : Level(t, f[2] & 0x7F, f[4] == 4 || f[4] == 5); })));
+        l.Add(M("Corsair SABRE v3 PRO", Mo, CO, P(0x2B42), C(0xFF42, 1, -1), Slip(513, 1, 0x0F, Tenths), Opt(Slip(513, 1, 0x10, BragiCharge), 600)));
+        l.Add(Cable(M("Corsair SABRE v3 PRO", Mo, CO, P(0x2B43), C(0xFF42, 1, -1), Slip(65, 0, 0x0F, Tenths), Opt(Slip(65, 0, 0x10, BragiCharge), 600)), null));
+
+        // Razer, słuchawki (myszy i klawiatury Razer mają wspólny protokół w osobnej funkcji)
+        Chan rz = C(0xFF14, 1, -1);
+        l.Add(M("Razer BlackShark V3", H, RZ, P(0x0577, 0x057A, 0x101E), rz, V3(0x80), RzCharge(0x80)));
+        l.Add(Again(Cable(M("Razer BlackShark V3", H, RZ, P(0x0576, 0x0579), rz, V3(0x80), RzCharge(0x80)), null), V3(0), RzCharge(0)));
+        l.Add(M("Razer BlackShark V2 HyperSpeed / Kraken V4", H, RZ, P(0x0565, 0x056C), rz, Mtk(0x80), RzCharge(0x80)));
+        l.Add(Cable(M("Razer BlackShark V2 HyperSpeed / Kraken V4", H, RZ, P(0x056E, 0x056B, 0x0567), rz, Mtk(0), RzCharge(0)), null));
+        l.Add(M("Razer Barracuda X Chroma", H, RZ, P(0x0574), rz, Mtk(0x80), RzCharge(0x80)));
+        l.Add(M("Razer BlackShark V2 Pro / Nari", H, RZ, P(0x0528, 0x051C, 0x0536), C(0xFF00, 1, -1), Nari(false)));
+        l.Add(M("Razer Nari Essential", H, RZ, P(0x051E), C(0xFF00, 1, -1), Nari(true)));
+        l.Add(M("Razer BlackShark V3 X HyperSpeed", H, RZ, P(0x057D, 0x057C), C(0xFF82, 1, -1),
+            V3x(0x80, delegate(int v, Talk t) { return v >= 1 && v <= 100 ? Level(t, v) : Got.Off; }), V3x(0x84, delegate(int v, Talk t) { return Charge(t, v == 1); })));
+
+        // ASUS ROG / TUF: odbiornik, kabel, nazwa, interfejs, kabel z raportem 64 B, poziom w ćwiartkach
+        string[] asus = {
+            "1a1a 1a18 0 ROG Chakram X", "18e5 18e3 0q ROG Chakram", "197f 197d 0 ROG Gladius III Wireless", "- 1a70 0 ROG Gladius III AimPoint", "1b0c 1b0a 0 ROG Gladius III AimPoint EVA-02",
+            "1a94 1a92 0 ROG Harpe Ace Aim Lab", "- 1b67 0 ROG Harpe Ace Extreme", "- 1b63 0s ROG Harpe Ace Mini", "- 1c69 0s ROG Harpe II Ace", "- 1b16 0 ROG Keris II Ace", "- 1c0c 0s ROG Keris II Origin", "- 1d4c 0s ROG Keris II Origin",
+            "1a68 1a66 0 ROG Keris Wireless AimPoint", "1a24 - 2 MD200", "1cd3 1cd5 3 ProArt MD301", "1979 1977 0 ROG Spatha X", "19f4 - 0 TUF Gaming M4 Wireless", "1a8d - 0 TX Gaming Mouse", "1af5 1af3 0 TX Gaming Mouse Mini", "1c57 1c56 0 TUF Gaming Mini Miku", "1949 - 0q ROG Strix Impact II Wireless" };
+        foreach (string a in asus)
+        {
+            string[] p = a.Split(new[] { ' ' }, 4);
+            int iface = p[2][0] - '0';
+            bool small = p[2].EndsWith("s"), q = p[2].EndsWith("q");
+            Func<byte[], Talk, Got> parse = q ? (Func<byte[], Talk, Got>)AsusQuarters : AsusMouse;
+            Chan[] where = { C(0xFF01, -1, iface), C(-1, -1, iface) };
+            if (p[0] != "-") l.Add(new Model { Name = "ASUS " + p[3], Kind = Mo, Vid = AS, Pids = P(Convert.ToInt32(p[0], 16)), Where = where, Steps = new[] { S(Pad(65, 0, 0x12, 7), parse) } });
+            if (p[1] != "-") l.Add(new Model { Name = "ASUS " + p[3], Kind = Mo, Vid = AS, Pids = P(Convert.ToInt32(p[1], 16)), Where = where, Wired = true, Steps = new[] { S(Pad(small ? 64 : 65, 0, 0x12, 7), parse) } });
+        }
+        l.Add(M("ASUS ROG Harpe II Ace", Mo, AS, P(0x1AD0), C(0xFF01, -1, -1), S(Pad(64, 3, 0x12, 7), AsusMouse)));
+        l.Add(M("ASUS ROG Raikiri II", G, AS, P(0x1C92), C(0xFF03, 1, -1), S(Pad(64, 0xB0, 0x12, 4), delegate(byte[] f, Talk t)
+        {
+            if (f.Length >= 3 && f[0] == 0xB0 && f[1] == 0xFF && f[2] == 0xAA) return Got.Off;
+            return f.Length < 11 || f[0] != 0xB0 || f[1] != 0x12 || f[2] != 4 || f[5] < 1 || f[5] > 100 ? Got.Nothing : Level(t, f[5], f[10] == 1);
+        })));
+        l.Add(M("ASUS ROG Delta II / Pelta", H, AS, P(0x1AFA, 0x1D41, 0x1B84), C(0xFF00, 1, -1),
+            S(Pad(64, 0xCC, 0x12, 7), delegate(byte[] f, Talk t)
+            {
+                if (f.Length < 9 || f[0] != 0xCC) return Got.Nothing;
+                if ((f[1] == 0xFF && f[2] == 0xAA) || (f[1] == 0x12 && f[2] == 7 && f[5] == 0xFF && f[6] == 0xAA)) return Got.Off;
+                return f[1] != 0x12 || f[2] != 7 || f[6] > 100 ? Got.Nothing : Level(t, f[6]);
+            }),
+            Opt(S(Pad(64, 0xCC, 0x12, 8), delegate(byte[] f, Talk t)
+            { return f.Length < 6 || f[0] != 0xCC ? Got.Nothing : f[1] == 0xFF && f[2] == 0xAA ? Got.Ok : f[1] != 0x12 || f[2] != 8 ? Got.Nothing : f[5] == 0xFF ? Got.Ok : Charge(t, f[5] == 1); }), 600)));
+        l.Add(M("ASUS ROG Strix Go 2.4", H, AS, P(0x18D6), null, Avnera(35, 3, B(0xFF, 8, 0, 0xFD, 4, 0x12, 0xF1, 3, 0x52, 1), delegate(byte[] f, Talk t)
+        {
+            if (f.Length < 13 || f[0] != 0xFF) return Got.Nothing;
+            if (f[1] == 0) return Got.Off;
+            if (f[1] != 0x1B) return Got.Nothing;
+            bool ch = f[9] == 0x0A;
+            int raw = f[11] | f[12] << 8;
+            if (raw < 2500 || raw > 4500) return raw == 0 ? Got.Off : Got.Nothing;
+            int mv = raw - (ch ? 160 : 0);
+            return Level(t, mv >= 4100 ? 100 : mv >= 3800 ? 75 : mv >= 3700 ? 50 : mv >= 3500 ? 25 : 10, ch);
+        })));
+
+        // Logitech, słuchawki bez HID++
+        l.Add(M("Logitech G325", H, LG, P(0x0B21), Cent, S(Pad(64, 0x50, 0x23, 0x0B, 0, 3, 0x1A, 0, 3, 0, 7, 0x0A), delegate(byte[] f, Talk t)
+        { return f.Length < 14 || f[0] != 0x50 || f[1] != 0x23 || f[2] != 0x0B || f[5] != 0x10 || f[9] != 7 || f[12] < 1 || f[12] > 100 ? Got.Nothing : Level(t, f[12], f[13] == 2); })));
+        l.Add(M("Logitech G522", H, LG, P(0x0B18), Cent,
+            S(Pad(64, 0x50, 0x23, 0x0A, 0, 3, 0x1A, 0, 5, 0, 0, 0x0A, 1, 4), delegate(byte[] f, Talk t)
+            { if (f.Length < 12 || f[0] != 0x50 || f[1] != 0x23 || f[4] != 3 || f[5] != 0x10 || f[9] != 0 || f[10] != 0x0A || f[11] == 0) return Got.Nothing; t.Tag = f[11]; return Got.Ok; }),
+            new Step { Make = delegate(Talk t) { return Pad(64, 0x50, 0x23, 8, 0, 3, 0x1A, 0, 3, 0, t.Tag, 0x0A); }, Parse = delegate(byte[] f, Talk t)
+            { return f.Length < 14 || f[0] != 0x50 || f[1] != 0x23 || f[4] != 3 || f[5] != 0x10 || f[9] != t.Tag || f[10] != 0x0A || f[11] < 1 || f[11] > 100 ? Got.Nothing : Level(t, f[11], f[13] == 1 || f[13] == 2); } }));
+        l.Add(M("Logitech G PRO X 2", H, LG, P(0x0AF7), Cent,
+            S(Pad(64, 0x51, 0x0A, 0, 3, 0x1A, 0, 5, 0, 0, 0x0A, 1, 4), delegate(byte[] f, Talk t)
+            {
+                if (f.Length < 11 || f[0] != 0x51) return Got.Nothing;
+                if (CentOff(f)) return Got.Off;
+                if (f[3] != 3 || f[4] != 0x10 || f[8] != 0 || f[9] != 0x0A || f[10] == 0) return Got.Nothing;
+                t.Tag = f[10]; return Got.Ok;
+            }),
+            new Step { Make = delegate(Talk t) { return Pad(64, 0x51, 8, 0, 3, 0x1A, 0, 3, 0, t.Tag, 0x0A); }, Parse = delegate(byte[] f, Talk t)
+            {
+                if (f.Length < 13 || f[0] != 0x51) return Got.Nothing;
+                if (CentOff(f)) return Got.Off;
+                return f[3] != 3 || f[4] != 0x10 || f[8] != t.Tag || f[9] != 0x0A || f[10] < 1 || f[10] > 100 ? Got.Nothing : Level(t, f[10], f[12] == 1 || f[12] == 2);
+            } }));
+        l.Add(M("Logitech G321", H, LG, P(0x0B39), C(0xFF00, 0x212, 3), new Step { Via = Via.FeatureThenReport, Ask = Pad(67, 0x24, 0x2B, 0), Timeout = 800, Parse = delegate(byte[] f, Talk t)
+        { return f.Length < 15 || f[0] != 0x27 || f[1] != 0x2B || f[2] != 0 || f[3] != 0x0B || f[14] < 1 || f[14] > 100 ? Got.Nothing : Level(t, f[14]); } }));
+
+        // Pulsar Fusion2
+        Step charge = Fusion(0x83, delegate(int v, Talk t) { return Charge(t, v == 1); });
+        charge.Optional = true;
+        l.Add(M("Pulsar", Mo, 0x3710, P(0x5402, 0x5403, 0x5404, 0x3401, 0x3409, 0x3410), C(-1, -1, 3),
+            Fusion(0x81, delegate(int v, Talk t) { return v == 0xFF ? Got.Off : v >= 1 && v <= 100 ? Level(t, v) : Got.Nothing; }), charge));
+        return l;
+    }
+
+    // Razer: numer produktu, numer transakcji, * = na kablu, nazwa
+    public const string Razer = "001fffNaga Epic|0024ff*Mamba 2012|0025ffMamba 2012|0032ffOuroboros|003effNaga Epic Chroma|003fffNaga Epic Chroma Dock|0044ff*Mamba|0045ffMamba|00593f*Lancehead|005a3fLancehead|00621fAtheris|006f1fLancehead Wireless|00701f*Lancehead Wireless|00723fMamba Wireless|00733f*Mamba Wireless|00771fPro Click|007aff*Viper Ultimate|007bffViper Ultimate|007c3f*Deathadder V2 Pro|007d3fDeathadder V2 Pro|00801f*Pro Click|0083ffBasilisk X|00861f*Basilisk Ultimate|00881fBasilisk Ultimate|008f1f*Naga Pro|00901fNaga Pro|00941fOrochi V2|00951fOrochi V2|009a1fPro Click Mini|009c1fDeathadder V2 X|009e1f*Viper Mini Se|009f1fViper Mini Se|00a41fMouse Dock Pro|00a51f*Viper V2 Pro|00a61fViper V2 Pro|00a71f*Naga V2 Pro|00a81fNaga V2 Pro|00aa1f*Basilisk V3 Pro|00ab1fBasilisk V3 Pro|00af1f*Cobra Pro|00b01fCobra Pro|00b31fHyperpolling Wireless|00b41fNaga V2 Hyperspeed|00b61f*Deathadder V3 Pro|00b71fDeathadder V3 Pro|00b81fViper V3|00b91fBasilisk V3 X|00be1f*Deathadder V4 Pro|00bf1fDeathadder V4 Pro|00c01f*Viper V3 Pro|00c11fViper V3 Pro|00c21f*Deathadder V3 Pro|00c31fDeathadder V3 Pro|00c41f*Deathadder V3 Hyperspeed|00c51fDeathadder V3 Hyperspeed|00c71f*Pro Click V2 Vertical Edition|00c81fPro Click V2 Vertical Edition|00cc1f*Basilisk V3 Pro 35k|00cd1fBasilisk V3 Pro 35k|00d01f*Pro Click V2|00d11fPro Click V2|00d31f*Basilisk Mobile|00d41fBasilisk Mobile|00d61f*Basilisk V3 Pro 35k Phantom Green Edition|00d71fBasilisk V3 Pro 35k Phantom Green Edition|00da1f*Cobra Hyperspeed|00db1fCobra Hyperspeed|00de1f*Viper V3 Pro Se|00df1fViper V3 Pro Se|00e01fOrochi V2 (2026)|00e21f*Basilisk V4 Pro|00e31fBasilisk V4 Pro|00e71f*Naga V3 Pro|00e81fNaga V3 Pro|00ea1fBasilisk V4 Hyperspeed|00eb1f*Basilisk V4 Hyperspeed|00e51f*Viper V4 Pro|00e61fViper V4 Pro|02581f*Blackwidow V3 Mini Hyperspeed|025a3f*Blackwidow V3 Pro|025c9fBlackwidow V3 Pro|02719fBlackwidow V3 Mini Hyperspeed|02909fDeathstalker V2 Pro|02921f*Deathstalker V2 Pro|02969fDeathstalker V2 Pro Tkl|02981f*Deathstalker V2 Pro Tkl|02b91f*Blackwidow V4 Mini Hyperspeed|02ba9fBlackwidow V4 Mini Hyperspeed|02cd1fJoro|02d29fBlackwidow V4 Low Profile Tenkeyless Hyperspeed|02d41f*Blackwidow V4 Low Profile Tenkeyless Hyperspeed|02d59fBlackwidow V4 Tenkeyless Hyperspeed|02d71f*Blackwidow V4 Tenkeyless Hyperspeed";
+
+    // Napięcie na procenty dla słuchawek Logitech z funkcją 1F20 (krzywe z G HUB).
+    public static int[] LogitechCurve(int pid)
+    {
+        int[] v = pid == 0x0AFE ? P(3871, 3850, 3836, 3825, 3814, 3805, 3797, 3790, 3783, 3777, 3768, 3755, 3745, 3736, 3725, 3709, 3688, 3683, 3678, 3626, 3460)
+            : pid == 0x0AB5 ? P(4175, 4127, 4086, 4054, 4001, 3968, 3944, 3914, 3875, 3840, 3818, 3800, 3783, 3771, 3759, 3744, 3725, 3695, 3675, 3630, 3341)
+            : pid == 0x0B1F ? P(4107, 4063, 4024, 3978, 3961, 3934, 3902, 3860, 3837, 3819, 3804, 3791, 3780, 3769, 3752, 3734, 3719, 3693, 3681, 3640, 3309)
+            : pid == 0x0ABA ? P(4102, 4046, 3993, 3950, 3916, 3877, 3838, 3809, 3789, 3772, 3759, 3747, 3736, 3722, 3707, 3687, 3661, 3644, 3549, 3427, 3293) : null;
+        if (v == null) return null;
+        int[] r = new int[v.Length * 2];
+        for (int i = 0; i < v.Length; i++) { r[i * 2] = v[i]; r[i * 2 + 1] = 100 - i * 5; }
+        return r;
+    }
+    public static int FromCurve(int mv, int[] c) { return Curve(mv, c); }
+
+    // ---- myszy na układzie CompX: VXE, ATK, VGN, Pulsar, LAMZU, Redragon, Scyrox, Attack Shark i inne ----
+    static readonly int[] Vgn = P(0x1005, 0x1A05, 0x101D, 0x1A1A, 0x1032, 0x102D, 0x1034, 0x1A2F, 0x1035, 0x1A30, 0x1036, 0x1A31, 0x1038, 0x1A32, 0x1039, 0x1A33);
+    static readonly string[] OtherCompx = { "046A:0330", "046A:0332", "3710:5406", "3710:3414", "3710:3510", "3710:3527", "3710:5504", "3710:7507", "33E4:3854", "3367:1961", "14A5:C009", "14A5:C010", "35BB:D3FB" };
+    static readonly int[] TenthsPid = P(0xFA3F, 0xFA07, 0xFA08, 0xFA4A, 0xFA55, 0xFA56);
+    static readonly int[] VoltPid = P(0xF54C, 0xF54F, 0xF54D, 0xF517, 0xF5F4, 0xF5F7, 0xF515, 0xF5F6);
+    public static readonly byte[] CompxBattery = Pad(17, 8, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x49), CompxStatus = Pad(17, 8, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x4A);
+
+    public static bool IsCompx(List<Hid.Info> dev) // wszystkie kolekcje jednego urządzenia
+    {
+        int vid = dev[0].Vid, pid = dev[0].Pid;
+        bool cmd = false, f4 = false, f1 = false;
+        foreach (Hid.Info d in dev) { cmd |= d.Page == 0xFF02 && d.Usage == 2; f4 |= d.Page == 0xFF04 && d.Usage == 2; f1 |= d.Page == 0xFF01; }
+        if (!cmd) return false;
+        if (vid == 0x3554) return pid != 0xFA09 && pid != 0xFA0A && pid != 0xFC0A && pid != 0xFB40; // to klawiatury
+        if (vid == 0x391D) return Array.IndexOf(Vgn, pid) >= 0;
+        if (Array.IndexOf(OtherCompx, vid.ToString("X4") + ":" + pid.ToString("X4")) >= 0) return true;
+        if (vid == 0x373B || vid == 0x260D || vid == 0x379A) return f4 && pid != 0xA006;
+        return vid == 0x25A7 && (f4 || f1);
+    }
+
+    public static Got ParseCompx(byte[] f, Talk t, int vid)
+    {
+        if (f.Length < 10 || f[1] != 4) return Got.Nothing;
+        bool tenths = Array.IndexOf(TenthsPid, t.Pid) >= 0;
+        int v;
+        if (f[0] == 8)
+        {
+            v = f[6];
+            if (v < 1 || v > 100) return Got.Nothing;
+            if (tenths && v <= 10) v *= 10;
+            bool ch = v < 100 && (f[7] == 1 || (vid == 0x260D && f[7] == 2));
+            if (vid == 0x3710 || (vid == 0x3554 && Array.IndexOf(VoltPid, t.Pid) >= 0)) { int p = PulsarLevel(f[8] << 8 | f[9], ch); if (p > 0) v = p; }
+            return Level(t, v, ch);
+        }
+        if (f[0] != 9) return Got.Nothing;
+        v = f[6] & 0x7F;
+        if ((tenths || f[5] == 1 || f[4] == 0x0A) && v <= 10) v *= 10;
+        return v < 1 || v > 100 ? Got.Nothing : Level(t, v, v < 100 && (f[7] != 0 || (f[6] & 0x80) != 0));
+    }
+    public static int CompxAwake(byte[] f) // 1 jest, 0 śpi, -1 to nie ta ramka
+    {
+        if (f.Length < 17 || (f[0] != 8 && f[0] != 9) || f[1] != 3 || f[6] > 1) return -1;
+        int sum = 0;
+        for (int i = 0; i < 16; i++) sum += f[i];
+        return (byte)(0x55 - sum) == f[16] ? f[6] : -1;
+    }
+    static readonly int[] PulsarMv = P(3050, 3420, 3480, 3540, 3600, 3660, 3720, 3760, 3800, 3840, 3880, 3920, 3940, 3960, 3980, 4000, 4020, 4040, 4060, 4080, 4110);
+    public static int PulsarLevel(int mv, bool charging)
+    {
+        if (mv <= 0) return 0;
+        int s = Array.FindIndex(PulsarMv, delegate(int top) { return mv < top; });
+        if (s < 0) return charging ? 99 : 100;
+        if (s == 0) return 0;
+        double v = (mv - PulsarMv[s - 1]) / ((PulsarMv[s] - PulsarMv[s - 1]) / 5.0) + 5 * (s - 1);
+        if (v == 0 || v == 15) v += 1;
+        return (int)Math.Floor(v + .5);
+    }
+
+    // ---- pady PlayStation ----
+    public static Got ParseDualSense(byte[] f, bool bt, Talk t)
+    {
+        int at = bt ? 54 : 53;
+        if (f.Length <= at || f[0] != (bt ? 0x31 : 1)) return Got.Nothing;
+        int units = f[at] & 15, state = f[at] >> 4;
+        return state == 0 ? Level(t, units * 10 + 5, false) : state == 1 ? Level(t, units * 10 + 5, true) : state == 2 ? Level(t, 100, true) : Got.Nothing;
+    }
+    public static Got ParseDualShock(byte[] f, bool bt, bool adapter, Talk t)
+    {
+        int at = bt ? 32 : 30;
+        if (f.Length <= at + 1 || f[0] != (bt ? 0x11 : 1)) return Got.Nothing;
+        if (adapter && !bt && (f[31] & 4) != 0) return Got.Off;
+        int units = f[at] & 15;
+        if (!bt && !adapter && f[at] == 0) return Got.Off;
+        if ((f[at] & 16) == 0) return Level(t, Math.Min(units, 10) * 10 + 5, false);
+        return units <= 10 ? Level(t, units * 10 + 5, true) : units == 11 ? Level(t, 100, true) : Got.Nothing;
+    }
+}
+
+// Zwykła rozmowa z jednym urządzeniem HID: wyślij raport, poczekaj na pasującą odpowiedź.
+class HidPipe : IDisposable
+{
+    readonly SafeFileHandle handle;
+    readonly FileStream stream;
+    readonly BlockingCollection<byte[]> inbox = new BlockingCollection<byte[]>();
+    volatile bool closed;
+    public bool Ready { get { return stream != null; } }
+
+    public HidPipe(Hid.Info d)
+    {
+        handle = Hid.CreateFile(d.Path, 0xC0000000, 3, IntPtr.Zero, 3, 0x40000000, IntPtr.Zero);
+        if (handle.IsInvalid) { handle.Dispose(); return; }
+        stream = new FileStream(handle, FileAccess.ReadWrite, 1, true);
+        Listen(Math.Max(d.In, (ushort)1));
+    }
+
+    void Listen(int size)
+    {
+        byte[] buf = new byte[size];
+        try
+        {
+            stream.BeginRead(buf, 0, size, delegate(IAsyncResult ar)
+            {
+                try
+                {
+                    if (stream.EndRead(ar) <= 0 || closed) return;
+                    inbox.Add(buf);
+                    Listen(size);
+                }
+                catch (Exception) { } // zamknięcie albo odłączenie urządzenia
+            }, null);
+        }
+        catch (Exception) { }
+    }
+
+    public bool Send(byte[] m)
+    {
+        try
+        {
+            IAsyncResult ar = stream.BeginWrite(m, 0, m.Length, null, null);
+            if (!ar.AsyncWaitHandle.WaitOne(500)) return false;
+            stream.EndWrite(ar);
+            return true;
+        }
+        catch (Exception) { return false; }
+    }
+
+    public byte[] Wait(int ms, Predicate<byte[]> ok)
+    {
+        DateTime end = DateTime.UtcNow.AddMilliseconds(ms);
+        while (true)
+        {
+            int left = (int)(end - DateTime.UtcNow).TotalMilliseconds;
+            byte[] r;
+            if (left <= 0 || !inbox.TryTake(out r, left)) return null;
+            if (ok(r)) return r;
+        }
+    }
+
+    public void Dispose()
+    {
+        closed = true;
+        if (stream == null) return;
+        try { Hid.CancelIoEx(handle, IntPtr.Zero); stream.Dispose(); }
+        catch (Exception) { }
+    }
+}
+
+class HidLink : ILink, IDisposable
+{
+    const byte SoftId = 0x0B; // po tym odróżniamy swoje odpowiedzi od odpowiedzi dla G HUB
+    readonly SafeFileHandle[] handles = new SafeFileHandle[2];
+    readonly FileStream[] streams = new FileStream[2];
+    readonly BlockingCollection<byte[]> inbox = new BlockingCollection<byte[]>();
+    volatile bool closed;
+
+    public bool Ready { get { return streams[0] != null || streams[1] != null; } }
+
+    public HidLink(Hid.Info small, Hid.Info big)
+    {
+        Hid.Info[] d = { small, big };
+        for (int i = 0; i < 2; i++)
+        {
+            if (d[i] == null) continue;
+            SafeFileHandle h = Hid.CreateFile(d[i].Path, 0xC0000000, 3, IntPtr.Zero, 3, 0x40000000, IntPtr.Zero);
+            if (h.IsInvalid) { h.Dispose(); continue; }
+            handles[i] = h;
+            streams[i] = new FileStream(h, FileAccess.ReadWrite, 1, true);
+            Listen(streams[i], Math.Max(d[i].In, (ushort)1));
+        }
+    }
+
+    void Listen(FileStream s, int size)
+    {
+        byte[] buf = new byte[size];
+        try
+        {
+            s.BeginRead(buf, 0, size, delegate(IAsyncResult ar)
+            {
+                try
+                {
+                    int n = s.EndRead(ar);
+                    if (closed || n <= 0) return;
+                    inbox.Add(buf);
+                    Listen(s, size);
+                }
+                catch (Exception) { } // zamknięcie uchwytu albo odłączenie urządzenia
+            }, null);
+        }
+        catch (Exception) { }
+    }
+
+    public byte[] Ask(byte index, byte feature, byte func, params byte[] p)
+    {
+        bool refused = false;
+        for (int i = 1; i >= 0 && !refused; i--)
+        {
+            if (streams[i] == null) continue;
+            byte[] m = new byte[i == 1 ? 20 : 7];
+            m[0] = (byte)(i == 1 ? 0x11 : 0x10);
+            m[1] = index; m[2] = feature; m[3] = (byte)(func << 4 | SoftId);
+            Array.Copy(p, 0, m, 4, Math.Min(p.Length, m.Length - 4));
+            byte[] old;
+            while (inbox.TryTake(out old)) { }
+            if (!Write(streams[i], m)) continue;
+            byte[] r = Wait(m, out refused);
+            if (r != null) return r;
+        }
+        return null;
+    }
+
+    static bool Write(FileStream s, byte[] m)
+    {
+        try
+        {
+            IAsyncResult ar = s.BeginWrite(m, 0, m.Length, null, null);
+            if (!ar.AsyncWaitHandle.WaitOne(500)) return false;
+            s.EndWrite(ar);
+            return true;
+        }
+        catch (Exception) { return false; }
+    }
+
+    byte[] Wait(byte[] m, out bool refused)
+    {
+        refused = false;
+        DateTime end = DateTime.UtcNow.AddMilliseconds(400);
+        while (true)
+        {
+            int left = (int)(end - DateTime.UtcNow).TotalMilliseconds;
+            byte[] r;
+            if (left <= 0 || !inbox.TryTake(out r, left)) return null;
+            if (r.Length < 7 || (r[0] != 0x10 && r[0] != 0x11) || r[1] != m[1]) continue;
+            if ((r[2] == 0x8F || r[2] == 0xFF) && r[3] == m[2] && r[4] == m[3]) { refused = true; return null; }
+            if (r[2] != m[2] || r[3] != m[3]) continue;
+            byte[] data = new byte[16];
+            Array.Copy(r, 4, data, 0, Math.Min(16, r.Length - 4));
+            return data;
+        }
+    }
+
+    public void Dispose()
+    {
+        closed = true;
+        for (int i = 0; i < 2; i++)
+        {
+            if (streams[i] == null) continue;
+            try { Hid.CancelIoEx(handles[i], IntPtr.Zero); streams[i].Dispose(); }
+            catch (Exception) { }
+        }
+    }
+}
+
+static class Hid
+{
+    public class Info { public string Path, Product; public ushort Vid, Pid, Page, Usage, In, Out, Feature; }
+
+    [StructLayout(LayoutKind.Sequential)] public struct DEVINFO
+    {
+        public int Size; public Guid Class; public int Inst; public IntPtr Res;
+        public static DEVINFO Create() { DEVINFO d = new DEVINFO(); d.Size = Marshal.SizeOf(typeof(DEVINFO)); return d; }
+    }
+    [StructLayout(LayoutKind.Sequential)] struct IFACE { public int Size; public Guid Class; public int Flags; public IntPtr Res; }
+    [StructLayout(LayoutKind.Sequential)] struct PROPKEY { public Guid Fmt; public int Pid; }
+    [StructLayout(LayoutKind.Sequential)] struct ATTR { public int Size; public ushort Vid, Pid, Ver; }
+    [StructLayout(LayoutKind.Sequential)] struct CAPS
+    {
+        public ushort Usage, Page, In, Out, Feature;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 27)] public ushort[] Rest;
+    }
+
+    [DllImport("setupapi.dll", CharSet = CharSet.Unicode, EntryPoint = "SetupDiGetClassDevsW")] public static extern IntPtr SetupDiGetClassDevs(ref Guid g, string e, IntPtr w, int f);
+    [DllImport("setupapi.dll")] public static extern bool SetupDiEnumDeviceInfo(IntPtr s, int i, ref DEVINFO d);
+    [DllImport("setupapi.dll")] public static extern bool SetupDiDestroyDeviceInfoList(IntPtr s);
+    [DllImport("setupapi.dll")] static extern bool SetupDiEnumDeviceInterfaces(IntPtr s, IntPtr d, ref Guid g, int i, ref IFACE f);
+    [DllImport("setupapi.dll", EntryPoint = "SetupDiGetDeviceInterfaceDetailW")] static extern bool SetupDiGetDeviceInterfaceDetail(IntPtr s, ref IFACE f, IntPtr b, int n, out int need, IntPtr d);
+    [DllImport("setupapi.dll", EntryPoint = "SetupDiGetDevicePropertyW")] static extern bool SetupDiGetDeviceProperty(IntPtr s, ref DEVINFO d, ref PROPKEY k, out int type, byte[] b, int n, out int need, int f);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, EntryPoint = "CreateFileW")] public static extern SafeFileHandle CreateFile(string p, uint a, int sh, IntPtr s, int c, int f, IntPtr t);
+    [DllImport("kernel32.dll")] public static extern bool CancelIoEx(SafeFileHandle h, IntPtr o);
+    [DllImport("hid.dll")] static extern void HidD_GetHidGuid(out Guid g);
+    [DllImport("hid.dll")] static extern bool HidD_GetAttributes(SafeFileHandle h, ref ATTR a);
+    [DllImport("hid.dll")] static extern bool HidD_GetProductString(SafeFileHandle h, byte[] b, int n);
+    [DllImport("hid.dll")] static extern bool HidD_GetPreparsedData(SafeFileHandle h, out IntPtr p);
+    [DllImport("hid.dll")] static extern bool HidD_FreePreparsedData(IntPtr p);
+    [DllImport("hid.dll")] static extern int HidP_GetCaps(IntPtr p, ref CAPS c);
+
+    public static byte[] Prop(IntPtr set, ref DEVINFO d, string fmt, int pid)
+    {
+        PROPKEY k = new PROPKEY { Fmt = new Guid(fmt), Pid = pid };
+        byte[] b = new byte[1024];
+        int type, need;
+        if (!SetupDiGetDeviceProperty(set, ref d, ref k, out type, b, b.Length, out need, 0) || need > b.Length) return null;
+        Array.Resize(ref b, need);
+        return b;
+    }
+
+    [DllImport("hid.dll")] static extern bool HidD_SetFeature(SafeFileHandle h, byte[] b, int n);
+    [DllImport("hid.dll")] static extern bool HidD_GetFeature(SafeFileHandle h, byte[] b, int n);
+
+    [DllImport("hid.dll")] static extern bool HidD_SetOutputReport(SafeFileHandle h, byte[] b, int n);
+    public static bool OutputReport(Info d, byte[] m)
+    {
+        using (SafeFileHandle h = CreateFile(d.Path, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero))
+            return !h.IsInvalid && HidD_SetOutputReport(h, m, m.Length);
+    }
+
+    static SafeFileHandle OpenPlain(Info d)
+    {
+        SafeFileHandle h = CreateFile(d.Path, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+        if (!h.IsInvalid) return h;
+        h.Dispose();
+        return CreateFile(d.Path, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero); // mysz i klawiaturę Windows trzyma na wyłączność
+    }
+    public static bool SetFeature(Info d, byte[] ask)
+    {
+        using (SafeFileHandle h = OpenPlain(d)) return !h.IsInvalid && HidD_SetFeature(h, ask, ask.Length);
+    }
+    public static void Features(Info d, byte[] ask, byte id, int wait, int tries, Predicate<byte[]> take)
+    {
+        using (SafeFileHandle h = OpenPlain(d))
+        {
+            if (h.IsInvalid || !HidD_SetFeature(h, ask, ask.Length)) return;
+            for (int i = 0; i < tries; i++)
+            {
+                Thread.Sleep(wait);
+                byte[] f = new byte[d.Feature];
+                f[0] = id;
+                if (!HidD_GetFeature(h, f, f.Length)) return;
+                if (take(f)) return;
+            }
+        }
+    }
+
+    public static byte[] FeatureQuery(Info d, byte[] ask)
+    {
+        SafeFileHandle h = CreateFile(d.Path, 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+        if (h.IsInvalid) { h.Dispose(); h = CreateFile(d.Path, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero); }
+        using (h)
+        {
+            if (h.IsInvalid || !HidD_SetFeature(h, ask, ask.Length)) return null;
+            Thread.Sleep(15);
+            byte[] f = new byte[ask.Length];
+            return HidD_GetFeature(h, f, f.Length) ? f : null;
+        }
+    }
+
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode, EntryPoint = "CM_Get_Device_Interface_List_SizeW")] static extern int ListSize(out int n, ref Guid g, string id, int f);
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode, EntryPoint = "CM_Get_Device_Interface_ListW")] static extern int ListGet(ref Guid g, string id, [Out] char[] b, int n, int f);
+    public static string Present()
+    {
+        try
+        {
+            Guid g;
+            int n;
+            HidD_GetHidGuid(out g);
+            if (ListSize(out n, ref g, null, 0) != 0 || n <= 0) return null;
+            char[] b = new char[n];
+            return ListGet(ref g, null, b, n, 0) == 0 ? new string(b) : null;
+        }
+        catch (EntryPointNotFoundException) { return null; }
+    }
+
+    public static List<Info> List()
+    {
+        List<Info> res = new List<Info>();
+        Guid g;
+        HidD_GetHidGuid(out g);
+        IntPtr set = SetupDiGetClassDevs(ref g, null, IntPtr.Zero, 0x2 | 0x10); // obecne, z interfejsem HID
+        if (set == new IntPtr(-1)) return res;
+        try
+        {
+            IFACE f = new IFACE { Size = Marshal.SizeOf(typeof(IFACE)) };
+            for (int i = 0; SetupDiEnumDeviceInterfaces(set, IntPtr.Zero, ref g, i, ref f); i++)
+            {
+                int need;
+                SetupDiGetDeviceInterfaceDetail(set, ref f, IntPtr.Zero, 0, out need, IntPtr.Zero);
+                if (need <= 0) continue;
+                IntPtr mem = Marshal.AllocHGlobal(need);
+                try
+                {
+                    Marshal.WriteInt32(mem, IntPtr.Size == 8 ? 8 : 6);
+                    if (!SetupDiGetDeviceInterfaceDetail(set, ref f, mem, need, out need, IntPtr.Zero)) continue;
+                    Info d = Describe(Marshal.PtrToStringUni(new IntPtr(mem.ToInt64() + 4)));
+                    if (d != null) res.Add(d);
+                }
+                finally { Marshal.FreeHGlobal(mem); }
+            }
+        }
+        finally { SetupDiDestroyDeviceInfoList(set); }
+        return res;
+    }
+
+    static Info Describe(string path)
+    {
+        using (SafeFileHandle h = CreateFile(path, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero)) // bez prawa odczytu, tylko opis
+        {
+            if (h.IsInvalid) return null;
+            ATTR a = new ATTR { Size = Marshal.SizeOf(typeof(ATTR)) };
+            IntPtr pre;
+            if (!HidD_GetAttributes(h, ref a) || !HidD_GetPreparsedData(h, out pre)) return null;
+            CAPS c = new CAPS();
+            HidP_GetCaps(pre, ref c);
+            HidD_FreePreparsedData(pre);
+            byte[] n = new byte[254];
+            string name = HidD_GetProductString(h, n, n.Length) ? Encoding.Unicode.GetString(n) : "";
+            int z = name.IndexOf('\0');
+            return new Info { Path = path, Vid = a.Vid, Pid = a.Pid, Page = c.Page, Usage = c.Usage, In = c.In, Out = c.Out, Feature = c.Feature, Product = z >= 0 ? name.Substring(0, z) : name };
+        }
+    }
+}
+
+class View
+{
+    public string Big = "", Small = "", Bottom = "";
+    public float Fill;             // zapełnienie serwera 0..1, dla karty
+    public bool Off, Wait, Full;
+    public List<Battery> Bats = new List<Battery>();
+    public int Width, WidthSize; public float WidthK; // zapamiętany wynik mierzenia tekstu
+    public string Sign()
+    {
+        string t = Cfg.Size + "|" + Cfg.Face + "|" + Big + "|" + Small + "|" + Off + Wait + Full;
+        foreach (Battery b in Bats) t += "|" + b.Kind + b.Percent + b.Charging;
+        return t;
+    }
+}
+
+// Wspólne kolory menu, karty i okna ustawień.
+class Look
+{
+    public readonly bool Light;
+    public readonly Color Back, Ink, Dim, Line, Hover, Field;
+    public static readonly Color Accent = Color.FromArgb(38, 200, 172), Danger = Color.FromArgb(235, 87, 87);
+    public Look(bool light)
+    {
+        Light = light;
+        Back = light ? Color.FromArgb(250, 250, 251) : Color.FromArgb(36, 39, 46);
+        Ink = light ? Color.FromArgb(26, 28, 32) : Color.White;
+        Dim = light ? Color.FromArgb(105, 108, 115) : Color.FromArgb(172, 176, 184);
+        Line = light ? Color.FromArgb(222, 224, 228) : Color.FromArgb(62, 66, 75);
+        Hover = light ? Color.FromArgb(236, 238, 241) : Color.FromArgb(52, 56, 66);
+        Field = light ? Color.White : Color.FromArgb(25, 27, 33);
+    }
+}
+
+static class Glyphs
+{
+    // Proste ikony rysowane liniami, środek w (0,0), wielkość ok. 14.
+    public static void Draw(Graphics g, string n, Pen p, Brush b)
+    {
+        if (n == "server")
+        {
+            foreach (float y in new[] { -5.6f, .8f })
+            {
+                using (GraphicsPath q = Painter.Round(new RectangleF(-6, y, 12, 4.8f), 1.4f)) g.DrawPath(p, q);
+                g.FillEllipse(b, -4.2f, y + 1.5f, 1.8f, 1.8f);
+            }
+        }
+        else if (n == "play") g.DrawPolygon(p, new[] { new PointF(-4, -5.5f), new PointF(5.5f, 0), new PointF(-4, 5.5f) });
+        else if (n == "refresh")
+        {
+            g.DrawArc(p, -5.5f, -5.5f, 11, 11, -20, 290);
+            g.DrawLines(p, new[] { new PointF(5.8f, -5.6f), new PointF(5.4f, -1.8f), new PointF(1.8f, -2.4f) });
+        }
+        else if (n == "settings")
+        {
+            g.DrawLine(p, -6, -3, -1.2f, -3); g.DrawLine(p, 3.2f, -3, 6, -3); g.DrawEllipse(p, -1.2f, -5.2f, 4.4f, 4.4f);
+            g.DrawLine(p, -6, 3, -3.4f, 3); g.DrawLine(p, 1, 3, 6, 3); g.DrawEllipse(p, -3.4f, .8f, 4.4f, 4.4f);
+        }
+        else if (n == "battery")
+        {
+            using (GraphicsPath q = Painter.Round(new RectangleF(-6.5f, -3.8f, 11.5f, 7.6f), 1.8f)) g.DrawPath(p, q);
+            g.FillRectangle(b, -4.6f, -1.9f, 5, 3.8f);
+            g.DrawLine(p, 6.8f, -1.2f, 6.8f, 1.2f);
+        }
+        else if (n == "size")
+        {
+            g.DrawLine(p, -5, 5, 5, -5);
+            g.DrawLines(p, new[] { new PointF(.8f, -5), new PointF(5, -5), new PointF(5, -.8f) });
+            g.DrawLines(p, new[] { new PointF(-.8f, 5), new PointF(-5, 5), new PointF(-5, .8f) });
+        }
+        else if (n == "screens")
+        {
+            using (GraphicsPath q = Painter.Round(new RectangleF(-6.5f, -5.5f, 13, 8.5f), 1.5f)) g.DrawPath(p, q);
+            g.DrawLine(p, 0, 3, 0, 5.8f); g.DrawLine(p, -3, 5.8f, 3, 5.8f);
+        }
+        else if (n == "power") { g.DrawArc(p, -5.5f, -4.8f, 11, 11, -55, 290); g.DrawLine(p, 0, -6.2f, 0, -.8f); }
+        else if (n == "position")
+        {
+            g.DrawEllipse(p, -4, -4, 8, 8);
+            g.DrawLine(p, 0, -6.5f, 0, -4); g.DrawLine(p, 0, 6.5f, 0, 4); g.DrawLine(p, -6.5f, 0, -4, 0); g.DrawLine(p, 6.5f, 0, 4, 0);
+            g.FillEllipse(b, -1.2f, -1.2f, 2.4f, 2.4f);
+        }
+        else if (n == "close") { g.DrawLine(p, -4.2f, -4.2f, 4.2f, 4.2f); g.DrawLine(p, 4.2f, -4.2f, -4.2f, 4.2f); }
+        else Painter.Icon(g, n, p, b); // ikona urządzenia
+    }
+}
+
+// Pole tekstowe z zaokrągloną ramką; podświetla się, gdy jest aktywne.
+class Field : Panel
+{
+    public readonly TextBox Box = new TextBox();
+    readonly Look look; readonly float k;
+    public Field(Look l, float scale, string text, int max)
+    {
+        look = l; k = scale;
+        DoubleBuffered = true;
+        BackColor = l.Back;
+        Box.BorderStyle = BorderStyle.None;
+        Box.BackColor = l.Field; Box.ForeColor = l.Ink;
+        Box.Font = new Font("Segoe UI", 14 * k, FontStyle.Regular, GraphicsUnit.Pixel);
+        Box.MaxLength = max; Box.Text = text;
+        Box.GotFocus += delegate { Invalidate(); };
+        Box.LostFocus += delegate { Invalidate(); };
+        Click += delegate { Box.Focus(); };
+        Box.KeyDown += delegate(object o, KeyEventArgs e)
+        {
+            if (e.KeyData != (Keys.Control | Keys.A)) return;
+            Box.SelectAll();
+            e.SuppressKeyPress = true;
+        };
+        Controls.Add(Box);
+    }
+    protected override void OnLayout(LayoutEventArgs e)
+    {
+        base.OnLayout(e);
+        if (Box != null) Box.SetBounds((int)(11 * k), (Height - Box.PreferredHeight) / 2 + 1, Width - (int)(22 * k), Box.PreferredHeight);
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        using (GraphicsPath p = Painter.Round(new RectangleF(.5f + k / 2, .5f + k / 2, Width - 1 - k, Height - 1 - k), 6 * k))
+        using (Brush b = new SolidBrush(look.Field))
+        using (Pen o = new Pen(Box.Focused ? Look.Accent : look.Line, Box.Focused ? 1.6f * k : k)) { e.Graphics.FillPath(b, p); e.Graphics.DrawPath(o, p); }
+    }
+}
+
+class FlatButton : Button
+{
+    readonly Look look; readonly float k; readonly bool main;
+    bool hot;
+    public FlatButton(Look l, float scale, string text, bool primary)
+    {
+        look = l; k = scale; main = primary; Text = text;
+        Font = new Font("Segoe UI Semibold", 13 * k, FontStyle.Regular, GraphicsUnit.Pixel);
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+    }
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hot = true; Invalidate(); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hot = false; Invalidate(); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.Clear(look.Back);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        Color fill = main ? (hot ? Color.FromArgb(58, 218, 190) : Look.Accent) : hot ? look.Hover : look.Back;
+        using (GraphicsPath p = Painter.Round(new RectangleF(1, 1, Width - 3, Height - 3), 6 * k))
+        using (Brush b = new SolidBrush(fill))
+        using (Pen o = new Pen(Focused && !main ? Look.Accent : main ? fill : look.Line, k)) { g.FillPath(b, p); g.DrawPath(o, p); }
+        using (StringFormat f = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+        using (Brush b = new SolidBrush(main ? Color.FromArgb(8, 32, 30) : look.Ink)) g.DrawString(Text, Font, b, new RectangleF(0, 0, Width, Height), f);
+    }
+}
+
+// Przełącznik albo wiersz w panelu.
+class PanelRow { public string Icon = "", Name = "", Note = ""; public bool On; public MethodInvoker Flip; }
+
+// Okno zarządzania: zakładki po lewej, u góry prawdziwy podgląd widgetu. Rysujemy je sami, zwykłe są tylko pola tekstowe.
+class PanelWindow : Form
+{
+    const int Wide = 780, High = 540, Nav = 210, Head = 138, Pad = 26;
+    static readonly string[] Tabs = { "Serwer", "Wygląd", "Baterie", "System" }, TabIcons = { "server", "size", "battery", "power" }, Sizes = { "Mały", "Średni", "Duży" }, Paces = { "Na żywo", "15 s", "30 s", "1 min", "5 min" };
+    static readonly StringFormat Mid = new StringFormat(StringFormatFlags.NoWrap) { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter };
+    static readonly StringFormat MidCenter = new StringFormat(StringFormatFlags.NoWrap) { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Center };
+    static readonly StringFormat MidRight = new StringFormat(StringFormatFlags.NoWrap) { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Far };
+    static int tab = 1;                         // ostatnio otwarta zakładka
+
+    readonly App app; readonly Look look; readonly float k;
+    readonly Field server, label;
+    readonly List<KeyValuePair<RectangleF, string>> hits = new List<KeyValuePair<RectangleF, string>>();
+    List<PanelRow> rows = new List<PanelRow>();
+    string hot = "", focus = "", error = "";    // focus: element wybrany klawiaturą
+    bool framed;
+
+    public PanelWindow(App a, Look l, float scale, Rectangle screen, int open)
+    {
+        app = a; look = l;
+        k = Math.Min(scale, Math.Min(screen.Width / (Wide + 20f), screen.Height / (High + 20f)));
+        if (open >= 0) tab = open;
+        Text = "FiveMWidget";
+        TopMost = true;                         // jak pozostałe okna; inaczej pasek potrafi przykryć widget
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.Manual;
+        DoubleBuffered = true; KeyPreview = true;
+        BackColor = l.Back;
+        Size = new Size(S(Wide), S(High));
+        Location = new Point(screen.X + (screen.Width - Width) / 2, screen.Y + (screen.Height - Height) / 2);
+        server = new Field(l, k, Cfg.Server, 200);
+        label = new Field(l, k, Cfg.Name, 60);
+        server.SetBounds(S(Nav + Pad), S(212), S(Wide - Nav - 2 * Pad), S(40));
+        label.SetBounds(S(Nav + Pad), S(290), S(Wide - Nav - 2 * Pad), S(40));
+        server.Box.TextChanged += delegate { if (error != "") { error = ""; Invalidate(); } };
+        server.Box.GotFocus += delegate { focus = "f0"; Invalidate(); };
+        label.Box.GotFocus += delegate { focus = "f1"; Invalidate(); };
+        Controls.Add(server); Controls.Add(label);
+        ShowTab(tab);
+    }
+    int S(float v) { return (int)Math.Round(v * k); }
+
+    public void ShowTab(int t)
+    {
+        tab = t;
+        server.Visible = label.Visible = t == 0;
+        error = "";
+        if (t == 0 && Cfg.Server == "") server.Box.Select(); else ActiveControl = null;
+        focus = "";
+        Invalidate();
+    }
+
+    void Do(string id)
+    {
+        if (id == "") return;
+        if (id == "save") { SaveServer(); Invalidate(); return; }
+        char c = id[0];
+        int n = id.Length > 1 && char.IsDigit(id[1]) ? id[1] - '0' : 0;
+        if (c == 't') ShowTab(n);
+        else if (c == 'r') { if (n < rows.Count && rows[n].Flip != null) rows[n].Flip(); }
+        else if (c == 'c') { Cfg.Face = n; Cfg.Save(); app.PanelAction("size"); }
+        else if (c == 's') { Cfg.Size = n; Cfg.Save(); app.PanelAction("size"); }
+        else if (id == "exit") { Close(); return; }
+        else if (c == 'e') app.SetRefresh(n);
+        else if (c == 'f') (n == 0 ? server : label).Box.Focus();
+        else { app.PanelAction(id.Substring(1)); return; } // "!join" i podobne; okno mogło się przy tym zamknąć
+        Invalidate();
+    }
+    void SaveServer()
+    {
+        string n = null;
+        try { n = Fetcher.Normalize(server.Box.Text); error = n == null ? "To nie wygląda na adres serwera" : ""; }
+        catch (Exception e) { Cfg.Log(e); error = "Błąd: " + e.Message; }
+        if (n == null) { server.Box.Focus(); return; }
+        Cfg.Server = n; Cfg.Name = label.Box.Text.Trim(); Cfg.Save();
+        server.Box.Text = n; label.Box.Text = Cfg.Name;
+        app.PanelAction("server");
+    }
+
+    string At(PointF p) { for (int i = hits.Count - 1; i >= 0; i--) if (hits[i].Key.Contains(p)) return hits[i].Value; return ""; }
+    protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); Hot(At(e.Location)); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); Hot(""); }
+    void Hot(string id) { if (id == hot) return; hot = id; Cursor = id == "" ? Cursors.Default : Cursors.Hand; Invalidate(); }
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        if (e.Button != MouseButtons.Left) return;
+        string id = At(e.Location);
+        if (id != "") { focus = ""; ActiveControl = null; Do(id); }
+    }
+    protected override bool ProcessCmdKey(ref Message m, Keys key)
+    {
+        bool typing = focus == "f0" || focus == "f1";
+        if (key == Keys.Escape) { Close(); return true; }
+        if (key == Keys.Tab || key == (Keys.Tab | Keys.Shift))
+        {
+            int i = hits.FindIndex(delegate(KeyValuePair<RectangleF, string> h) { return h.Value == focus; });
+            if (hits.Count == 0) return true;
+            i = key == Keys.Tab ? (i + 1) % hits.Count : (Math.Max(i, 0) + hits.Count - 1) % hits.Count;
+            string next = hits[i].Value;
+            if (next[0] == 'f') Do(next); else { ActiveControl = null; focus = next; }
+            Invalidate();
+            return true;
+        }
+        if (key == Keys.Enter && typing) { Do("save"); return true; }
+        if ((key == Keys.Enter || key == Keys.Space) && !typing && focus != "") { string id = focus; Do(id); if (!IsDisposed) { focus = id; Invalidate(); } return true; }
+        return base.ProcessCmdKey(ref m, key);
+    }
+
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); framed = Native.RoundCorners(Handle, look.Line); }
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        if (m.Msg != 0x84 || m.Result.ToInt64() != 1) return;
+        long p = m.LParam.ToInt64();
+        if (At(PointToClient(new Point((short)(p & 0xFFFF), (short)((p >> 16) & 0xFFFF)))) == "") m.Result = new IntPtr(2); // przeciąganie okna za tło
+    }
+
+    // ---- rysowanie ----
+    Font F(float px, bool bold) { return new Font(bold ? "Segoe UI Semibold" : "Segoe UI", px * k, FontStyle.Regular, GraphicsUnit.Pixel); }
+    RectangleF R(float x, float y, float w, float h) { return new RectangleF(x * k, y * k, w * k, h * k); }
+    void T(Graphics g, string s, float px, bool bold, Color c, RectangleF r, StringFormat f) { using (Font n = F(px, bold)) using (Brush b = new SolidBrush(c)) g.DrawString(s, n, b, r, f); }
+    float W(Graphics g, string s, float px, bool bold) { using (Font n = F(px, bold)) return g.MeasureString(s, n).Width / k; }
+    void Fill(Graphics g, RectangleF r, float a, Color c) { using (GraphicsPath p = Painter.Round(r, a * k)) using (Brush b = new SolidBrush(c)) g.FillPath(b, p); }
+    void Hit(Graphics g, RectangleF r, string id)
+    {
+        hits.Add(new KeyValuePair<RectangleF, string>(r, id));
+        if (focus != id || id[0] == 'f') return; // pola tekstowe mają własną ramkę
+        r.Inflate(2 * k, 2 * k);
+        using (GraphicsPath p = Painter.Round(r, 9 * k)) using (Pen o = new Pen(Color.FromArgb(95, 240, 214), 1.6f * k)) g.DrawPath(o, p);
+    }
+    float Button(Graphics g, string s, string id, float x, float y, bool main)
+    {
+        float w = W(g, s, 14, true) + 34;
+        RectangleF r = R(x, y, w, 40);
+        Fill(g, r, 8, main ? hot == id ? Color.FromArgb(58, 218, 190) : Look.Accent : hot == id ? look.Hover : look.Back);
+        if (!main) using (GraphicsPath p = Painter.Round(r, 8 * k)) using (Pen o = new Pen(look.Line, k)) g.DrawPath(o, p);
+        T(g, s, 14, true, main ? Color.FromArgb(8, 32, 30) : look.Ink, r, MidCenter);
+        Hit(g, r, id);
+        return x + w + 10;
+    }
+    void Glyph(Graphics g, string icon, float x, float y, Color c)
+    {
+        GraphicsState st = g.Save();
+        g.TranslateTransform(x * k, y * k);
+        g.ScaleTransform(k * 1.1f, k * 1.1f);
+        using (Pen p = new Pen(c, 1.35f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+        using (Brush b = new SolidBrush(c)) Glyphs.Draw(g, icon, p, b);
+        g.Restore(st);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        hits.Clear();
+        bool l = look.Light;
+        Color picked = l ? Color.FromArgb(203, 238, 231) : Color.FromArgb(31, 74, 71), red = l ? Color.FromArgb(196, 43, 43) : Color.FromArgb(255, 138, 138);
+
+        // lewa strona
+        using (Brush b = new SolidBrush(l ? Color.FromArgb(242, 243, 245) : Color.FromArgb(30, 33, 39))) g.FillRectangle(b, 0, 0, Nav * k, Height);
+        Painter.PutLogo(g, 43 * k, 39 * k, S(40), false);
+        T(g, "FiveMWidget", 16, true, look.Ink, R(70, 19, 136, 40), Mid);
+        for (int i = 0; i < Tabs.Length; i++)
+        {
+            RectangleF r = R(12, 78 + i * 46, Nav - 24, 42);
+            if (tab == i || hot == "t" + i) Fill(g, r, 8, tab == i ? picked : look.Hover);
+            Glyph(g, TabIcons[i], 32, 99 + i * 46, look.Ink);
+            T(g, Tabs[i], 14, tab == i, look.Ink, R(48, 78 + i * 46, 140, 42), Mid);
+            Hit(g, r, "t" + i);
+        }
+        RectangleF join = R(12, 412, Nav - 24, 42);
+        bool can = Cfg.Server != "";
+        Fill(g, join, 8, !can ? look.Hover : hot == "!join" ? Color.FromArgb(58, 218, 190) : Look.Accent);
+        T(g, "Dołącz do serwera", 14, true, can ? Color.FromArgb(8, 32, 30) : look.Dim, join, MidCenter);
+        if (can) Hit(g, join, "!join");
+        RectangleF close = R(12, 462, Nav - 24, 38);
+        if (hot == "!close") Fill(g, close, 8, look.Hover);
+        T(g, "Wyłącz widget", 14, false, red, close, MidCenter);
+        Hit(g, close, "!close");
+        T(g, "Wersja " + Updater.Current, 12, false, look.Dim, R(12, 504, Nav - 24, 24), MidCenter);
+
+        // podgląd na pasku
+        using (Brush b = new SolidBrush(l ? Color.FromArgb(226, 236, 239) : Color.FromArgb(26, 42, 50))) g.FillRectangle(b, Nav * k, 0, Width - Nav * k, Head * k);
+        T(g, "Tak widget wygląda teraz na pasku", 13, false, l ? Color.FromArgb(60, 74, 80) : Color.FromArgb(197, 210, 214), R(Nav + Pad - 2, 14, 400, 28), Mid);
+        RectangleF bar = R(Nav + Pad, 52, Wide - Nav - 2 * Pad, 62);
+        Fill(g, bar, 8, l ? Color.FromArgb(243, 246, 249) : Color.FromArgb(20, 27, 36));
+        float clock = 82 * k;
+        T(g, DateTime.Now.ToString("t") + "\n" + DateTime.Now.ToString("d"), 12, false, look.Ink, new RectangleF(bar.Right - clock - 12 * k, bar.Y, clock, bar.Height), new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Far });
+        using (Bitmap b = Painter.Draw(S(48), k, l, false, app.View))
+        {
+            float room = bar.Width - clock - 32 * k, z = Math.Min(1, room / b.Width);
+            g.DrawImage(b, new RectangleF((float)Math.Round(bar.Right - clock - 18 * k - b.Width * z), (float)Math.Round(bar.Y + (bar.Height - b.Height * z) / 2), b.Width * z, b.Height * z));
+        }
+        RectangleF x = R(Wide - 46, 10, 34, 34);
+        if (hot == "exit") Fill(g, x, 6, look.Hover);
+        Glyph(g, "close", Wide - 29, 27, look.Ink);
+
+        // prawa strona
+        using (Pen p = new Pen(look.Line, Math.Max(1, k)))
+        {
+            g.DrawLine(p, Nav * k, 0, Nav * k, Height);
+            g.DrawLine(p, Nav * k, Head * k, Width, Head * k);
+            if (!framed) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+        }
+        float left = Nav + Pad, right = Wide - Pad, y = Head + 18;
+        T(g, Tabs[tab], 20, true, look.Ink, R(left - 3, y - 4, 300, 32), Mid);
+        rows = app.PanelRows(tab);
+        if (tab == 0)
+        {
+            T(g, "Adres serwera", 13, true, look.Ink, R(left - 2, 187, 120, 22), Mid);
+            T(g, error == "" ? "link cfx.re, kod albo IP:port" : error, 12, false, error == "" ? look.Dim : red, R(right - 300, 187, 302, 22), MidRight);
+            T(g, "Nazwa", 13, true, look.Ink, R(left - 2, 265, 120, 22), Mid);
+            T(g, "puste = nazwa z serwera", 12, false, look.Dim, R(right - 300, 265, 302, 22), MidRight);
+            Hit(g, new RectangleF(server.Left, server.Top, server.Width, server.Height), "f0");
+            Hit(g, new RectangleF(label.Left, label.Top, label.Width, label.Height), "f1");
+            float bx = Button(g, "Zapisz", "save", left, 350, true);
+            Button(g, "Odśwież teraz", "!refresh", bx, 350, false);
+            T(g, app.PanelStatus(), 14, false, look.Dim, R(left - 2, 398, 500, 28), Mid);
+            using (Pen p = new Pen(look.Line, Math.Max(1, k))) g.DrawLine(p, left * k, 436 * k, right * k, 436 * k);
+            Row(g, left, right, 440, 62, "Odświeżanie graczy", app.PaceNote(), true);
+            float[] ws = { 76, 52, 52, 58, 58 };
+            float ex = right - 302;
+            Fill(g, R(ex, 449, 302, 44), 8, l ? Color.FromArgb(232, 234, 238) : look.Field);
+            for (int i = 0, now = app.PaceIndex; i < Paces.Length; ex += ws[i++])
+            {
+                RectangleF q = R(ex + 3, 452, ws[i], 38);
+                bool on = now == i, may = app.PaceAllowed(i);
+                if (on || (may && hot == "e" + i)) Fill(g, q, 6, on ? Look.Accent : look.Hover);
+                T(g, Paces[i], 13, on, on ? Color.FromArgb(8, 32, 30) : may ? look.Ink : Color.FromArgb(110, look.Dim), q, MidCenter);
+                if (may) Hit(g, q, "e" + i);
+            }
+        }
+        y = 190;
+        if (tab == 1)
+        {
+            Row(g, left, right, y, 62, "Rozmiar", "Zmianę od razu widać w podglądzie", true);
+            float w = 76, sx = right - 3 * w - 6;
+            Fill(g, R(sx, y + 9, 3 * w + 6, 44), 8, l ? Color.FromArgb(232, 234, 238) : look.Field);
+            for (int i = 0; i < 3; i++)
+            {
+                RectangleF r = R(sx + 3 + i * w, y + 12, w, 38);
+                bool on = Cfg.Size == i;
+                if (on || hot == "s" + i) Fill(g, r, 6, on ? Look.Accent : look.Hover);
+                T(g, Sizes[i], 14, on, on ? Color.FromArgb(8, 32, 30) : look.Ink, r, MidCenter);
+                Hit(g, r, "s" + i);
+            }
+            y += 62;
+            using (Pen p = new Pen(look.Line, Math.Max(1, k))) g.DrawLine(p, left * k, y * k, right * k, y * k);
+            T(g, "Czcionka", 15, false, look.Ink, R(left - 2, y + 8, 200, 24), Mid);
+            float cw = (right - left - 10) / 3;
+            for (int i = 0; i < Faces.Names.Length; i++)
+            {
+                RectangleF r = R(left + i % 3 * (cw + 5), y + 36 + i / 3 * 51, cw, 46);
+                bool on = Cfg.Face == i;
+                Fill(g, r, 7, on ? picked : hot == "c" + i ? look.Hover : l ? Color.FromArgb(242, 243, 245) : Color.FromArgb(30, 33, 39));
+                using (GraphicsPath p = Painter.Round(r, 7 * k)) using (Pen o = new Pen(on ? Look.Accent : look.Line, (on ? 1.5f : 1) * k)) g.DrawPath(o, p);
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit; // tak samo jak na pasku
+                Painter.Sample(g, i, k, look.Ink, new RectangleF(r.X, r.Y + 3 * k, r.Width, 24 * k));
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                T(g, Faces.Names[i], 11, false, look.Dim, new RectangleF(r.X, r.Y + 26 * k, r.Width, 17 * k), MidCenter);
+                Hit(g, r, "c" + i);
+            }
+            y += 144;
+        }
+        float h = Math.Min(62, (High - 14 - (tab == 3 || tab == 1 ? 56 : 0) - y) / Math.Max(1, rows.Count));
+        for (int i = 0; i < rows.Count; i++, y += h)
+        {
+            PanelRow r = rows[i];
+            float tx = left;
+            if (r.Icon != "") { Glyph(g, r.Icon, left + 10, y + h / 2, look.Ink); tx += 32; }
+            Row(g, tx, r.Flip == null ? right : right - 60, y, h, r.Name, r.Note, r.Flip != null || i > 0);
+            if (i > 0 || tab == 1) using (Pen p = new Pen(look.Line, Math.Max(1, k))) g.DrawLine(p, left * k, y * k, right * k, y * k);
+            if (r.Flip == null) continue;
+            RectangleF t = R(right - 42, y + h / 2 - 11, 42, 22);
+            using (GraphicsPath p = Painter.Round(t, 10.9f * k))
+                if (r.On) using (Brush b = new SolidBrush(Look.Accent)) g.FillPath(b, p);
+                else using (Pen o = new Pen(look.Dim, 1.3f * k)) g.DrawPath(o, p);
+            float d = 14 * k;
+            using (Brush b = new SolidBrush(r.On ? Color.White : look.Dim)) g.FillEllipse(b, r.On ? t.Right - d - 4 * k : t.X + 4 * k, t.Y + (t.Height - d) / 2, d, d);
+            Hit(g, R(left - 6, y + 3, right - left + 12, h - 6), "r" + i); // cały wiersz jest klikalny
+        }
+        if (tab == 1) Button(g, "Przywróć położenie", "!position", left, y + 12, false);
+        if (tab == 3 && Updater.Ready) Button(g, "Sprawdź aktualizację", "!update", left, y + 12, false);
+        Hit(g, x, "exit");
+    }
+    void Row(Graphics g, float x, float right, float y, float h, string name, string note, bool strong)
+    {
+        bool two = note != "" && h >= 44;
+        T(g, name, 15, false, strong ? look.Ink : look.Dim, R(x - 2, y + (two ? h / 2 - 21 : 0), right - x, two ? 22 : h), Mid);
+        if (two) T(g, note, 13, false, look.Dim, R(x - 2, y + h / 2 + 1, right - x, 20), Mid);
+    }
+}
+
+// Komunikat albo pytanie w stylu widgetu. Zwraca true po kliknięciu głównego przycisku.
+class Notice : Form
+{
+    readonly Look look; readonly float k; readonly string title, text;
+    readonly bool bad; readonly int textH;
+    bool framed;
+
+    public static bool Show(Look look, string title, string text, string yes, string no, bool bad)
+    {
+        using (Notice n = new Notice(look, Native.Scale(Native.FindWindow("Shell_TrayWnd", null)), title, text, yes, no, bad))
+            return n.ShowDialog() == DialogResult.OK;
+    }
+
+    public Notice(Look l, float scale, string head, string body, string yes, string no, bool error)
+    {
+        look = l; k = scale; title = head; text = body; bad = error;
+        Text = "FiveM Widget";
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.CenterScreen;
+        ShowInTaskbar = true; TopMost = true; DoubleBuffered = true; KeyPreview = true;
+        BackColor = l.Back;
+        using (Bitmap b = new Bitmap(1, 1))
+        using (Graphics g = Graphics.FromImage(b))
+        using (Font f = BodyFont()) textH = (int)Math.Ceiling(g.MeasureString(text, f, S(360)).Height);
+        ClientSize = new Size(S(400), S(72) + textH + S(74));
+        int y = ClientSize.Height - S(54), right = S(380);
+        FlatButton ok = Add(yes, true, ref right, y);
+        AcceptButton = CancelButton = ok;
+        if (no != null) CancelButton = Add(no, false, ref right, y);
+        ActiveControl = ok;
+    }
+    FlatButton Add(string s, bool main, ref int right, int y)
+    {
+        FlatButton b = new FlatButton(look, k, s, main) { DialogResult = main ? DialogResult.OK : DialogResult.Cancel };
+        int w = Math.Max(S(98), TextRenderer.MeasureText(s, b.Font).Width + S(32));
+        b.SetBounds(right - w, y, w, S(36));
+        right -= w + S(12);
+        Controls.Add(b);
+        return b;
+    }
+    int S(float v) { return (int)Math.Round(v * k); }
+    Font BodyFont() { return new Font("Segoe UI", 13.5f * k, FontStyle.Regular, GraphicsUnit.Pixel); }
+
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); framed = Native.RoundCorners(Handle, look.Line); }
+    protected override void OnShown(EventArgs e) { base.OnShown(e); Activate(); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        if (!framed) using (Pen p = new Pen(look.Line)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1); // Windows 10
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        Painter.PutLogo(g, S(41), S(34), S(40), false);
+        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        using (Font f = new Font("Segoe UI Semibold", 16 * k, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (Brush b = new SolidBrush(bad ? Look.Danger : look.Ink)) g.DrawString(title, f, b, 74 * k, 23 * k, StringFormat.GenericTypographic);
+        using (Font f = BodyFont())
+        using (Brush b = new SolidBrush(look.Ink)) g.DrawString(text, f, b, new RectangleF(S(18), S(68), S(364), textH + S(4)));
+    }
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        if (m.Msg == 0x84 && m.Result.ToInt64() == 1) m.Result = new IntPtr(2); // przeciąganie okna za tło
+    }
+}
+
+// Pytanie o hasło do klucza autora; przy ustawianiu dwa pola.
+class PasswordWindow : Form
+{
+    const int Shortest = 10;
+    readonly Look look = new Look(false); readonly float k; readonly string title;
+    string text; readonly bool set; readonly Field one, two; readonly int top;
+    bool bad;
+
+    public static string Ask(string title, string text, bool set)
+    {
+        using (PasswordWindow w = new PasswordWindow(title, text, set)) return w.ShowDialog() == DialogResult.OK ? w.one.Box.Text : null;
+    }
+    PasswordWindow(string head, string body, bool twice)
+    {
+        title = head; text = body; set = twice;
+        k = Native.Scale(Native.FindWindow("Shell_TrayWnd", null));
+        Text = "FiveM Widget";
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.CenterScreen;
+        TopMost = true; DoubleBuffered = true;
+        BackColor = look.Back;
+        top = S(set ? 176 : 124);
+        ClientSize = new Size(S(420), top + S(set ? 168 : 104));
+        one = Add(top); two = set ? Add(top + S(64)) : null;
+        FlatButton ok = new FlatButton(look, k, set ? "Ustaw hasło" : "Podpisz", true), no = new FlatButton(look, k, "Anuluj", false) { DialogResult = DialogResult.Cancel };
+        ok.SetBounds(S(420 - 20 - 120), ClientSize.Height - S(54), S(120), S(36));
+        no.SetBounds(S(420 - 20 - 120 - 110), ClientSize.Height - S(54), S(98), S(36));
+        ok.Click += delegate
+        {
+            string p = one.Box.Text;
+            text = set && p.Length < Shortest ? "Hasło musi mieć co najmniej " + Shortest + " znaków." : set && p != two.Box.Text ? "Hasła nie są takie same." : null;
+            if (text == null) { Cursor = Cursors.WaitCursor; DialogResult = DialogResult.OK; return; }
+            bad = true;
+            Invalidate();
+        };
+        Controls.Add(ok); Controls.Add(no);
+        AcceptButton = ok; CancelButton = no;
+    }
+    Field Add(int y)
+    {
+        Field f = new Field(look, k, "", 200);
+        f.Box.UseSystemPasswordChar = true;
+        f.SetBounds(S(20), y, S(380), S(38));
+        Controls.Add(f);
+        return f;
+    }
+    int S(float v) { return (int)Math.Round(v * k); }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Native.RoundCorners(Handle, look.Line); }
+    protected override void OnShown(EventArgs e) { base.OnShown(e); Activate(); one.Box.Focus(); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        Painter.PutLogo(g, S(41), S(34), S(40), false);
+        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        using (Pen p = new Pen(look.Line)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+        using (Font f = new Font("Segoe UI Semibold", 16 * k, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (Brush b = new SolidBrush(look.Ink)) g.DrawString(title, f, b, 74 * k, 23 * k, StringFormat.GenericTypographic);
+        using (Font f = new Font("Segoe UI", 13 * k, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (Brush b = new SolidBrush(bad ? Color.FromArgb(255, 138, 138) : look.Ink))
+        {
+            g.DrawString(text, f, b, new RectangleF(S(18), S(68), S(384), top - S(70)));
+            if (set) using (Brush d = new SolidBrush(look.Dim)) g.DrawString("Powtórz hasło", f, d, S(18), top + S(42));
+        }
+    }
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        if (m.Msg == 0x84 && m.Result.ToInt64() == 1) m.Result = new IntPtr(2);
+    }
+}
+
+// Powiadomienie w prawym dolnym rogu po aktualizacji: co się zmieniło. Znika samo albo po kliknięciu X.
+class Toast : Form
+{
+    readonly Look look; readonly float k; readonly string title; readonly string[] items; readonly int[] tops;
+    readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer { Interval = 250 };
+    int left = Cfg.ToastSeconds * 1000;
+    bool hot;
+
+    public Toast(Look l, float scale, string head, string[] list)
+    {
+        look = l; k = scale; title = head; items = list; tops = new int[list.Length];
+        Text = "FiveM Widget";
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.Manual;
+        ShowInTaskbar = false; DoubleBuffered = true;
+        BackColor = l.Back;
+        int y = S(66);
+        using (Bitmap b = new Bitmap(1, 1))
+        using (Graphics g = Graphics.FromImage(b))
+        using (Font f = BodyFont())
+            for (int i = 0; i < items.Length; i++) { tops[i] = y; y += (int)Math.Ceiling(g.MeasureString(items[i], f, S(300)).Height) + S(5); }
+        Rectangle a = Screen.PrimaryScreen.WorkingArea;
+        Bounds = new Rectangle(a.Right - S(352), a.Bottom - y - S(23), S(340), y + S(11));
+        tick.Tick += delegate
+        {
+            if (!Bounds.Contains(Cursor.Position)) left -= tick.Interval; // pod myszą czas stoi, żeby zdążyć przeczytać
+            if (left <= 0 || Native.FullScreenApp()) Close();
+        };
+        tick.Start();
+    }
+    int S(float v) { return (int)Math.Round(v * k); }
+    Font BodyFont() { return new Font("Segoe UI", 13 * k, FontStyle.Regular, GraphicsUnit.Pixel); }
+    Rectangle Cross { get { return new Rectangle(Width - S(38), S(10), S(28), S(28)); } }
+
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override CreateParams CreateParams { get { CreateParams c = base.CreateParams; c.ExStyle |= 0x8 | 0x80 | 0x08000000; return c; } } // TOPMOST | TOOLWINDOW | NOACTIVATE
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Native.RoundCorners(Handle, look.Line); }
+    protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); Hot(Cross.Contains(e.Location)); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); Hot(false); }
+    protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (Cross.Contains(e.Location)) Close(); }
+    void Hot(bool on) { if (on == hot) return; hot = on; Cursor = on ? Cursors.Hand : Cursors.Default; Invalidate(); }
+    protected override void Dispose(bool d) { if (d) tick.Dispose(); base.Dispose(d); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        Painter.PutLogo(g, S(36), S(33), S(36), false);
+        Rectangle c = Cross;
+        if (hot)
+            using (GraphicsPath p = Painter.Round(c, 6 * k))
+            using (Brush b = new SolidBrush(look.Hover)) g.FillPath(b, p);
+        using (Pen p = new Pen(hot ? look.Ink : look.Dim, 1.5f * k))
+        {
+            float x = c.X + c.Width / 2f, y = c.Y + c.Height / 2f, d = 4.5f * k;
+            g.DrawLine(p, x - d, y - d, x + d, y + d);
+            g.DrawLine(p, x + d, y - d, x - d, y + d);
+        }
+        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        using (Font f = new Font("Segoe UI Semibold", 15 * k, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (Brush b = new SolidBrush(look.Ink)) g.DrawString(title, f, b, 66 * k, 23 * k, StringFormat.GenericTypographic);
+        using (Font f = BodyFont())
+        using (Brush b = new SolidBrush(look.Ink))
+        using (Brush dot = new SolidBrush(Look.Accent))
+            for (int i = 0; i < items.Length; i++)
+            {
+                g.FillEllipse(dot, 18 * k, tops[i] + 7 * k, 5 * k, 5 * k);
+                g.DrawString(items[i], f, b, new RectangleF(S(28), tops[i], S(300), Height));
+            }
+    }
+}
+
+class CardRow { public Battery Bat; public string Note = ""; }
+
+// Historia baterii do wykresu: punkt przy każdej zmianie, a bez zmian co pół godziny. Trzymamy 14 dni.
+class HistPoint { public DateTime T; public int P; public bool C; }
+class BatHistory
+{
+    readonly Dictionary<string, List<HistPoint>> all = new Dictionary<string, List<HistPoint>>();
+    static readonly DateTime Zero = new DateTime(2020, 1, 1);
+
+    public List<HistPoint> Of(string name) { List<HistPoint> l; return all.TryGetValue(name, out l) ? l : new List<HistPoint>(); }
+
+    public bool Note(Battery b, DateTime now)
+    {
+        if (b.Percent < 0 || (!b.Cable && (now - b.Seen).TotalMinutes > 2)) return false; // stary odczyt uśpionego urządzenia to nie pomiar
+        List<HistPoint> l;
+        if (!all.TryGetValue(b.Name, out l)) all[b.Name] = l = new List<HistPoint>();
+        HistPoint last = l.Count > 0 ? l[l.Count - 1] : null;
+        if (last != null && last.P == b.Percent && last.C == b.Charging && (now - last.T).TotalMinutes < 30) return false;
+        l.Add(new HistPoint { T = now, P = b.Percent, C = b.Charging });
+        l.RemoveAll(delegate(HistPoint p) { return (now - p.T).TotalDays > 14; });
+        return true;
+    }
+
+    public string[] Save()
+    {
+        List<string> r = new List<string>();
+        foreach (KeyValuePair<string, List<HistPoint>> d in all)
+        {
+            StringBuilder s = new StringBuilder(d.Key.Replace("|", " ") + "|");
+            foreach (HistPoint p in d.Value) s.Append((long)(p.T - Zero).TotalMinutes).Append(p.C ? "+" : ":").Append(p.P).Append(' ');
+            r.Add(s.ToString());
+        }
+        return r.ToArray();
+    }
+    public static BatHistory Load(string[] lines, DateTime now)
+    {
+        BatHistory h = new BatHistory();
+        foreach (string line in lines)
+        {
+            int bar = line.IndexOf('|');
+            if (bar < 1) continue;
+            List<HistPoint> l = new List<HistPoint>();
+            foreach (Match m in Regex.Matches(line.Substring(bar), @"(\d{1,9})([:+])(\d{1,3})"))
+            {
+                DateTime t = Zero.AddMinutes(int.Parse(m.Groups[1].Value));
+                int p = int.Parse(m.Groups[3].Value);
+                if (p <= 100 && t <= now && (now - t).TotalDays <= 14) l.Add(new HistPoint { T = t, P = p, C = m.Groups[2].Value == "+" });
+            }
+            h.all[line.Substring(0, bar)] = l;
+        }
+        return h;
+    }
+
+    public static int Used(List<HistPoint> l, DateTime from) // suma spadków, bez doładowań
+    {
+        int n = 0;
+        for (int i = 1; i < l.Count; i++) if (l[i].T >= from && l[i].P < l[i - 1].P && !l[i].C) n += l[i - 1].P - l[i].P;
+        return n;
+    }
+    public static string LastCharge(List<HistPoint> l, DateTime now)
+    {
+        for (int i = l.Count - 1; i >= 0; i--)
+            if (l[i].C || (i > 0 && l[i].P > l[i - 1].P + 2))
+            {
+                DateTime t = l[i].T;
+                return t.Date == now.Date ? "dziś " + t.ToString("HH:mm") : t.Date == now.Date.AddDays(-1) ? "wczoraj" : t.ToString("dd.MM");
+            }
+        return "brak danych";
+    }
+}
+
+class CardState
+{
+    public bool Pinned;
+    public string Open = "", Hot = "";     // rozwinięte urządzenie i element pod myszą
+    public int Hours = 24;
+    public List<HistPoint> Points = new List<HistPoint>();
+    public string[] Facts = new string[0]; // pary: opis, wartość
+    public DateTime Now;
+    public readonly List<KeyValuePair<RectangleF, string>> Hits = new List<KeyValuePair<RectangleF, string>>();
+    public string At(PointF p) { foreach (KeyValuePair<RectangleF, string> h in Hits) if (h.Key.Contains(p)) return h.Value; return ""; }
+}
+
+// Karta z danymi nad widgetem. Po najechaniu mysz przez nią przechodzi; po kliknięciu widgetu
+// zostaje na ekranie, reaguje na mysz i znika dopiero po kliknięciu gdzie indziej.
+class Card : Form
+{
+    readonly bool pinned;
+    public Action<PointF> Moved, Clicked;
+    public MethodInvoker Lost;
+    public Card(bool stay)
+    {
+        pinned = stay;
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.Manual;
+        Text = "FiveM Widget";
+        KeyPreview = true;
+    }
+    protected override bool ShowWithoutActivation { get { return !pinned; } }
+    protected override CreateParams CreateParams
+    {
+        get { CreateParams c = base.CreateParams; c.ExStyle |= 0x80000 | 0x80 | 0x8 | (pinned ? 0 : 0x08000000 | 0x20); return c; } // podgląd: NOACTIVATE | TRANSPARENT
+    }
+    protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); if (Moved != null) Moved(e.Location); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (Moved != null) Moved(new PointF(-1, -1)); }
+    protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (e.Button == MouseButtons.Left && Clicked != null) Clicked(e.Location); }
+    protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); if (Lost != null) Lost(); }
+    protected override void OnKeyDown(KeyEventArgs e) { base.OnKeyDown(e); if (e.KeyCode == Keys.Escape && Lost != null) Lost(); }
+}
+
+// Czcionki do wyboru na pasku. Zerowa to systemowa, reszta jest wbudowana w program (licencja OFL, tylko znaki ASCII).
+static class Faces
+{
+    public static readonly string[] Names = { "Windows", "Inter", "Barlow", "Rajdhani", "Oxanium", "Nunito" };
+    static readonly float[] Digit = { .7f, .728f, .7f, .643f, .69f, .713f }; // wysokość cyfr, żeby wszystkie wyglądały na równe
+    static readonly Dictionary<string, FontFamily> loaded = new Dictionary<string, FontFamily>();
+    static readonly List<PrivateFontCollection> keep = new List<PrivateFontCollection>(); // muszą żyć tak długo jak czcionki
+
+    // null: nie ma takiej czcionki albo się nie wczytała, wtedy rysujemy systemową
+    public static Font Get(int face, float px, bool bold)
+    {
+        if (face <= 0 || face >= Names.Length) return null;
+        FontFamily f = Family("f" + face + (bold ? "b" : "s") + ".ttf");
+        return f == null ? null : new Font(f, px * Digit[0] / Digit[face], FontStyle.Regular, GraphicsUnit.Pixel);
+    }
+    static FontFamily Family(string file)
+    {
+        FontFamily f;
+        if (loaded.TryGetValue(file, out f)) return f;
+        try
+        {
+            using (Stream s = typeof(Faces).Assembly.GetManifestResourceStream(file))
+            {
+                byte[] b = new byte[s.Length];
+                for (int n = 0, got; n < b.Length && (got = s.Read(b, n, b.Length - n)) > 0; n += got) { }
+                IntPtr p = Marshal.AllocCoTaskMem(b.Length); // celowo bez zwalniania: GDI+ czyta stąd przez cały czas
+                Marshal.Copy(b, 0, p, b.Length);
+                PrivateFontCollection c = new PrivateFontCollection();
+                c.AddMemoryFont(p, b.Length);
+                keep.Add(c);
+                if (c.Families.Length > 0 && c.Families[0].IsStyleAvailable(FontStyle.Regular)) f = c.Families[0];
+            }
+        }
+        catch (Exception e) { Cfg.Log(e); }
+        return loaded[file] = f;
+    }
+}
+
+static class Painter
+{
+    static int face;                            // czcionka używana w tej chwili; 0 poza rysowaniem paska
+
+    static readonly Graphics Meter = Graphics.FromImage(new Bitmap(1, 1));
+    static readonly StringFormat Tight = new StringFormat(StringFormat.GenericTypographic) { FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces, Trimming = StringTrimming.EllipsisCharacter };
+
+    static Font F(float px, bool bold) { return Faces.Get(face, px, bold) ?? new Font(bold ? "Segoe UI" : "Segoe UI Semibold", px, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel); }
+    // próbka do panelu, wyśrodkowana w ramce
+    public static void Sample(Graphics g, int f, float k, Color c, RectangleF r)
+    {
+        int was = face;
+        face = f;
+        try
+        {
+            float a = W("123", 15 * k, true), b = W("/ 256", 12 * k, false), x = r.X + (r.Width - a - b - 4 * k) / 2, line = r.Y + r.Height / 2 + 15 * .357f * k;
+            Text(g, "123", 15 * k, true, c, x, line, r.Width);
+            Text(g, "/ 256", 12 * k, false, c, x + a + 4 * k, line, r.Width);
+        }
+        finally { face = was; }
+    }
+    static float W(string s, float px, bool bold)
+    {
+        using (Font f = F(px, bold)) return s == "" ? 0 : Meter.MeasureString(s, f, 9999, Tight).Width;
+    }
+    static string clockText; static float clockK; static int clockW;
+    public static int ClockWidth(float k)
+    {
+        DateTimeFormatInfo f = CultureInfo.CurrentCulture.DateTimeFormat;
+        string date = DateTime.Now.ToString(f.ShortDatePattern), time = "00:00" + (f.ShortTimePattern.Contains("t") ? " " + f.PMDesignator : "");
+        if (clockText != date + time || clockK != k)
+        {
+            clockText = date + time; clockK = k;
+            clockW = (int)Math.Ceiling(Math.Max(W(date, 12 * k, false), W(time, 12 * k, false)) + 18 * k); // 18 = marginesy zegara
+        }
+        return clockW;
+    }
+    static float Ascent(Font f) { return f.Size * f.FontFamily.GetCellAscent(f.Style) / f.FontFamily.GetEmHeight(f.Style); }
+    // tekst ustawiany względem linii bazowej, żeby duże i małe cyfry stały równo
+    static void Text(Graphics g, string s, float px, bool bold, Color c, float x, float baseline, float max)
+    {
+        using (Font f = F(px, bold))
+        using (Brush b = new SolidBrush(c)) g.DrawString(s, f, b, new RectangleF(x, baseline - Ascent(f), max, px * 1.6f), Tight);
+    }
+
+    // wymiary dla rozmiaru: mały (jak zegar Windows), średni, duży
+    static float Pick(float a, float b, float c) { return Cfg.Size == 0 ? a : Cfg.Size == 1 ? b : c; }
+    static float LogoPx { get { return Pick(24, 28, 32); } }
+    static float LogoBox { get { return LogoPx * 1.165f; } }
+    static float TextX { get { return 6 + LogoBox + Pick(6, 7, 9); } }
+    static float BigPx { get { return Pick(15, 18, 21); } }
+    static float SmallPx { get { return Pick(12, 13, 14); } }
+    static float BatPx { get { return Pick(13, 14.5f, 16); } }
+    static float IconScale { get { return Pick(1, 1.15f, 1.3f); } }
+    static float Gap { get { return Pick(8, 10, 12); } }
+
+    static float MainWidth(View v, float k)
+    {
+        return TextX * k + W(v.Big, BigPx * k, true) + (v.Small == "" ? 0 : 4 * k + W(v.Small, SmallPx * k, false)) + Gap * k;
+    }
+    static float BatTextX { get { return Gap + 13 * IconScale + 6; } }
+    static float BatWidth(Battery b, float k) { return BatTextX * k + W(b.Label, BatPx * k, true) + (Gap - 1) * k; }
+
+    public static int Measure(View v, float k)
+    {
+        if (v.Width > 0 && v.WidthK == k && v.WidthSize == Cfg.Size * 100 + Cfg.Face) return v.Width;
+        float w;
+        int was = face;
+        face = Cfg.Face;
+        try
+        {
+            w = MainWidth(v, k);
+            foreach (Battery b in v.Bats) w += BatWidth(b, k);
+        }
+        finally { face = was; }
+        v.WidthK = k; v.WidthSize = Cfg.Size * 100 + Cfg.Face;
+        return v.Width = (int)Math.Ceiling(w);
+    }
+
+    public static Bitmap Draw(int h, float k, bool light, bool hover, View v)
+    {
+        int was = face;
+        face = Cfg.Face;
+        try { return DrawStrip(h, k, light, hover, v); }
+        finally { face = was; }
+    }
+    static Bitmap DrawStrip(int h, float k, bool light, bool hover, View v)
+    {
+        int w = Measure(v, k);
+        Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+        using (Graphics g = Graphics.FromImage(bmp))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            g.Clear(Color.FromArgb(1, 128, 128, 128)); // alfa 1, żeby cały widget łapał mysz
+            Color ink = light ? Color.FromArgb(24, 28, 34) : Color.White;
+            float cy = h / 2f;
+
+            if (hover) // delikatne podświetlenie jak przy ikonach Windows
+                using (GraphicsPath p = Round(new RectangleF(.5f, cy - 20 * k, w - 1, 40 * k), 6 * k))
+                using (Brush br = new SolidBrush(Color.FromArgb(light ? 24 : 26, ink))) g.FillPath(br, p);
+
+            DrawLogo(g, 6 * k, h, k, v.Off || v.Wait);
+            float tx = TextX * k, line = cy + BigPx * .357f * k; // wspólna linia bazowa
+            Text(g, v.Big, BigPx * k, true, v.Off ? Cfg.Offline : v.Full ? Cfg.Full : ink, tx, line, 300 * k);
+            Text(g, v.Small, SmallPx * k, false, ink, tx + W(v.Big, BigPx * k, true) + 4 * k, line, 100 * k);
+
+            float x = MainWidth(v, k);
+            foreach (Battery b in v.Bats) { DrawBattery(g, b, x, cy, k, ink); x += BatWidth(b, k); }
+        }
+        return bmp;
+    }
+
+    // logo.png zawiera to samo logo przygotowane osobno dla kilku wielkości, żeby było ostre przy każdej skali
+    static readonly int[] LogoH = { 24, 28, 32, 36, 42, 48, 56, 64, 80 }, LogoW = { 28, 33, 37, 42, 49, 56, 65, 75, 93 };
+    static readonly Bitmap[] Logos = CutLogo();
+    static Bitmap[] CutLogo()
+    {
+        List<Bitmap> r = new List<Bitmap>();
+        try
+        {
+            Stream s = typeof(Painter).Assembly.GetManifestResourceStream("logo.png"); // logo wbudowane w .exe
+            if (s != null)
+                using (Bitmap all = new Bitmap(s))
+                    for (int i = 0, x = 0; i < LogoH.Length; x += LogoW[i++])
+                        r.Add(all.Clone(new Rectangle(x, 0, LogoW[i], LogoH[i]), PixelFormat.Format32bppArgb));
+        }
+        catch (Exception e) { Cfg.Log(e); r.Clear(); }
+        return r.ToArray();
+    }
+
+    static void DrawLogo(Graphics g, float x, int h, float k, bool faded)
+    {
+        PutLogo(g, x + LogoBox * k / 2, h / 2f, (int)Math.Min(h - 2, Math.Round(LogoPx * k)), faded);
+    }
+
+    public static void PutLogo(Graphics g, float cx, float cy, int want, bool faded)
+    {
+        if (Logos.Length == 0) return;
+        int i = 0;
+        while (i < LogoH.Length - 1 && LogoH[i] < want) i++;
+        int w = (int)Math.Round((double)want * LogoW[i] / LogoH[i]);
+        Rectangle to = new Rectangle((int)(cx - w / 2f), (int)(cy - want / 2f), w, want);
+        if (w == LogoW[i]) g.InterpolationMode = InterpolationMode.NearestNeighbor; // 1:1, bez rozmywania
+        using (ImageAttributes a = new ImageAttributes())
+        {
+            if (faded) a.SetColorMatrix(new ColorMatrix { Matrix33 = .45f });
+            g.DrawImage(Logos[i], to, 0, 0, LogoW[i], LogoH[i], GraphicsUnit.Pixel, a);
+        }
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+    }
+
+    // ---- wykres baterii ----
+    static void DrawChart(Graphics g, RectangleF r, CardState s, float k, Look look)
+    {
+        Color ink = look.Ink, dim = Color.FromArgb(150, ink);
+        DateTime to = s.Now, from = to.AddHours(-s.Hours);
+        float left = r.X + 26 * k, top = r.Y + 6 * k, bottom = r.Bottom - 18 * k, right = r.Right;
+        Func<DateTime, float> X = delegate(DateTime t) { return left + (float)((t - from).TotalMinutes / (to - from).TotalMinutes) * (right - left); };
+        Func<double, float> Y = delegate(double p) { return bottom - (float)(p / 100) * (bottom - top); };
+
+        using (Pen grid = new Pen(Color.FromArgb(24, ink), Math.Max(1, k)))
+            foreach (int p in new[] { 0, 50, 100 })
+            {
+                g.DrawLine(grid, left, Y(p), right, Y(p));
+                string t = p.ToString();
+                Text(g, t, 10 * k, false, dim, left - 6 * k - W(t, 10 * k, false), Y(p) + 3.5f * k, 30 * k);
+            }
+        // opisy czasu: co 6 godzin albo co dzień
+        if (s.Hours <= 24)
+        {
+            for (DateTime t = from.Date; t <= to; t = t.AddHours(6)) Tick(g, t, t.ToString("HH:mm"), X, left, right, r.Bottom, k, dim);
+        }
+        else
+        {
+            string[] days = { "nd", "pn", "wt", "śr", "cz", "pt", "sb" };
+            for (DateTime t = from.Date.AddHours(12); t <= to; t = t.AddDays(1)) Tick(g, t, days[(int)t.DayOfWeek], X, left, right, r.Bottom, k, dim);
+        }
+
+        List<HistPoint> l = s.Points.FindAll(delegate(HistPoint p) { return p.T >= from; });
+        int first = s.Points.Count - l.Count;
+        if (first > 0) l.Insert(0, s.Points[first - 1]); // ostatni punkt sprzed okna, żeby linia zaczynała się od brzegu
+        if (l.Count == 0 || (l.Count == 1 && (to - l[0].T).TotalMinutes < 10))
+        {
+            string t = "Zbieram dane, wykres pojawi się wkrótce";
+            Text(g, t, 12 * k, false, dim, left + (right - left - W(t, 12 * k, false)) / 2, (top + bottom) / 2 - 6 * k, 300 * k);
+            return;
+        }
+
+        GraphicsState st = g.Save();
+        g.SetClip(new RectangleF(left, top - 4 * k, right - left, bottom - top + 6 * k));
+        for (int i = 0; i < l.Count; i++)
+        {
+            HistPoint a = l[i];
+            DateTime bt = i + 1 < l.Count ? l[i + 1].T : to;
+            int bp = i + 1 < l.Count ? l[i + 1].P : a.P;
+            bool gap = (bt - a.T).TotalMinutes > 45, charge = a.C || bp > a.P + 2;
+            Color c = charge ? Color.FromArgb(255, 190, 30) : Look.Accent;
+            PointF p1 = new PointF(X(a.T), Y(a.P)), p2 = new PointF(X(bt), Y(bp));
+            if (p2.X <= p1.X) continue;
+            if (!gap)
+                using (LinearGradientBrush b = new LinearGradientBrush(new RectangleF(left, top - 1, right - left, bottom - top + 2), Color.FromArgb(70, c), Color.FromArgb(6, c), 90f))
+                {
+                    SmoothingMode was = g.SmoothingMode;
+                    g.SmoothingMode = SmoothingMode.None; // sąsiednie pola bez widocznych szczelin
+                    g.FillPolygon(b, new[] { p1, p2, new PointF(p2.X, bottom), new PointF(p1.X, bottom) });
+                    g.SmoothingMode = was;
+                }
+            using (Pen p = new Pen(gap ? Color.FromArgb(110, c) : c, (gap ? 1.3f : 2) * k) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            {
+                if (gap) p.DashPattern = new[] { 1f, 3f }; // komputer był wyłączony albo urządzenie spało
+                g.DrawLine(p, p1, p2);
+            }
+        }
+        g.Restore(st);
+        HistPoint end = l[l.Count - 1];
+        using (Brush b = new SolidBrush(look.Back)) g.FillEllipse(b, right - 5 * k, Y(end.P) - 5 * k, 10 * k, 10 * k);
+        using (Brush b = new SolidBrush(end.C ? Color.FromArgb(255, 190, 30) : Look.Accent)) g.FillEllipse(b, right - 3.2f * k, Y(end.P) - 3.2f * k, 6.4f * k, 6.4f * k);
+    }
+    static void Tick(Graphics g, DateTime t, string s, Func<DateTime, float> X, float left, float right, float bottom, float k, Color c)
+    {
+        float w = W(s, 10 * k, false), x = X(t) - w / 2;
+        if (x >= left && x + w <= right + 2 * k) Text(g, s, 10 * k, false, c, x, bottom - 3 * k, 60 * k);
+    }
+
+    const float ChartH = 214;
+    static void DrawDetails(Graphics g, float x, float right, float y, CardState s, float k, Look look)
+    {
+        // przełącznik zakresu
+        string[] names = { "24 godz.", "7 dni" };
+        int[] hours = { 24, 168 };
+        float bx = x;
+        for (int i = 0; i < 2; i++)
+        {
+            float w = W(names[i], 11.5f * k, false) + 20 * k;
+            RectangleF b = new RectangleF(bx, y, w, 24 * k);
+            bool on = s.Hours == hours[i], hot = s.Hot == "h" + hours[i];
+            using (GraphicsPath p = Round(b, 6 * k))
+            using (Brush f = new SolidBrush(on ? Color.FromArgb(look.Light ? 60 : 48, Look.Accent) : hot ? look.Hover : Color.FromArgb(look.Light ? 12 : 14, look.Ink))) g.FillPath(f, p);
+            Text(g, names[i], 11.5f * k, false, on && !look.Light ? Color.FromArgb(120, 240, 218) : on ? Color.FromArgb(0, 110, 92) : look.Ink, bx + 10 * k, y + 16 * k, w);
+            s.Hits.Add(new KeyValuePair<RectangleF, string>(b, "h" + hours[i]));
+            bx += w + 6 * k;
+        }
+        DrawChart(g, new RectangleF(x, y + 32 * k, right - x, 118 * k), s, k, look);
+        // trzy liczby pod wykresem
+        float cw = (right - x) / 3;
+        for (int i = 0; i + 1 < s.Facts.Length && i < 6; i += 2)
+        {
+            Text(g, s.Facts[i], 10.5f * k, false, Color.FromArgb(160, look.Ink), x + i / 2 * cw, y + 170 * k, cw);
+            Text(g, s.Facts[i + 1], 13 * k, true, look.Ink, x + i / 2 * cw, y + 187 * k, cw);
+        }
+    }
+
+    // ---- karta pokazywana po najechaniu ----
+    const float CardW = 300, CardPad = 16, Shadow = 14;
+    static float Row(CardRow c) { return c.Note == "" ? 46 : 62; }
+    static float RowAll(CardRow c, CardState s) { return Row(c) + (s.Open == c.Bat.Name ? ChartH : 0); }
+
+    public static Bitmap DrawCard(View v, List<CardRow> rows, string title, string status, float k, bool light, CardState s)
+    {
+        Look look = new Look(light);
+        s.Hits.Clear();
+        float body = CardPad + 42 + 14 + 5 + CardPad;
+        foreach (CardRow c in rows) body += RowAll(c, s);
+        if (rows.Count > 0) body += 14;
+        Bitmap bmp = new Bitmap((int)Math.Ceiling((CardW + 2 * Shadow) * k), (int)Math.Ceiling((body + 2 * Shadow) * k), PixelFormat.Format32bppPArgb);
+        using (Graphics g = Graphics.FromImage(bmp))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            Color ink = light ? Color.FromArgb(26, 28, 32) : Color.White, dim = Color.FromArgb(light ? 150 : 165, ink);
+            Color back = light ? Color.FromArgb(250, 250, 251) : Color.FromArgb(36, 39, 46);
+            RectangleF box = new RectangleF(Shadow * k, Shadow * k, CardW * k, body * k);
+
+            for (int i = 6; i >= 1; i--) // miękki cień
+                using (GraphicsPath p = Round(RectangleF.Inflate(new RectangleF(box.X, box.Y + 3 * k, box.Width, box.Height), i * 1.7f * k, i * 1.7f * k), (10 + i * 1.7f) * k))
+                using (Brush br = new SolidBrush(Color.FromArgb(light ? 7 : 15, 0, 0, 0))) g.FillPath(br, p);
+            using (GraphicsPath p = Round(box, 10 * k))
+            using (Brush br = new SolidBrush(back))
+            using (Pen pn = new Pen(Color.FromArgb(light ? 32 : 38, ink), Math.Max(1, k))) { g.FillPath(br, p); g.DrawPath(pn, p); }
+
+            float x = box.X + CardPad * k, right = box.Right - CardPad * k, y = box.Y + CardPad * k;
+
+            // serwer
+            PutLogo(g, x + 24 * k, y + 21 * k, (int)Math.Round(42 * k), v.Off || v.Wait);
+            string big = v.Off || v.Wait ? "" : v.Big;
+            float sw = W(v.Small, 14 * k, false), bw = W(big, 24 * k, true), num = big == "" ? 0 : bw + (v.Small == "" ? 0 : 5 * k + sw);
+            float tx = x + 60 * k, room = right - num - tx - (num > 0 ? 10 * k : 0);
+            Text(g, title, 15 * k, true, ink, tx, y + 18 * k, room);
+            Color dot = v.Off ? Cfg.Offline : v.Wait ? Color.Gray : v.Full ? Cfg.Full : Cfg.Online;
+            using (Brush br = new SolidBrush(dot)) g.FillEllipse(br, tx, y + 27.5f * k, 7 * k, 7 * k);
+            Text(g, status, 12 * k, false, dim, tx + 12 * k, y + 35 * k, room - 12 * k);
+            if (big != "")
+            {
+                Text(g, big, 24 * k, true, v.Full ? Cfg.Full : ink, right - num, y + 29 * k, 200 * k);
+                Text(g, v.Small, 14 * k, false, dim, right - sw, y + 29 * k, 100 * k);
+            }
+            y += 56 * k;
+            string part = v.Off || v.Wait || v.Small == "" ? "" : Math.Floor(v.Fill * 100 + .001) + "%"; // 100% tylko przy pełnym serwerze
+            float pr = part == "" ? 0 : W("100%", 12 * k, false) + 8 * k; // stałe miejsce, żeby pasek nie zmieniał długości
+            if (part != "") Text(g, part, 12 * k, false, v.Full ? Cfg.Full : ink, right - W(part, 12 * k, false), y + 6.8f * k, 60 * k);
+            Bar(g, new RectangleF(x, y, right - x - pr, 5 * k), v.Off || v.Wait ? 0 : v.Fill, ink, v.Full ? Cfg.Full : Color.FromArgb(46, 230, 196), v.Full ? Cfg.Full : Color.FromArgb(40, 130, 230));
+            y += 5 * k + CardPad * k;
+
+            // urządzenia
+            if (rows.Count > 0)
+                using (Pen sep = new Pen(Color.FromArgb(28, ink), Math.Max(1, k))) g.DrawLine(sep, box.X, y, box.Right, y);
+            y += 5 * k;
+            foreach (CardRow c in rows)
+            {
+                Battery b = c.Bat;
+                Color col = b.Charging || b.Percent < 0 || b.Percent > Cfg.BatteryMid ? Cfg.Online : b.Percent > Cfg.BatteryLow ? Cfg.Full : Cfg.Offline;
+                RectangleF rowBox = new RectangleF(box.X + 7 * k, y + 3 * k, box.Width - 14 * k, (Row(c) - 5) * k);
+                if (s.Pinned)
+                {
+                    s.Hits.Add(new KeyValuePair<RectangleF, string>(rowBox, "b" + b.Name));
+                    if (s.Hot == "b" + b.Name)
+                        using (GraphicsPath p = Round(rowBox, 7 * k))
+                        using (Brush br = new SolidBrush(look.Hover)) g.FillPath(br, p);
+                }
+                using (Brush br = new SolidBrush(Color.FromArgb(light ? 14 : 20, ink))) g.FillEllipse(br, x, y + 10 * k, 34 * k, 34 * k);
+                GraphicsState st = g.Save();
+                g.TranslateTransform(x + 17 * k, y + 27 * k);
+                g.ScaleTransform(1.2f * k, 1.2f * k);
+                using (Pen p = new Pen(ink, 1.35f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                using (Brush br = new SolidBrush(ink)) Icon(g, b.Kind, p, br);
+                g.Restore(st);
+
+                float lx = x + 46 * k, pw = W(b.Label, 14 * k, true);
+                if (b.Charging) Bolt(g, right - pw - 13 * k, y + 11 * k, k);
+                Text(g, b.Label, 14 * k, true, ink, right - pw, y + 23 * k, 80 * k);
+                Text(g, b.Name, 13 * k, false, ink, lx, y + 23 * k, right - pw - (b.Charging ? 20 : 8) * k - lx);
+                Bar(g, new RectangleF(lx, y + 31 * k, right - lx, 4 * k), Math.Max(0, b.Percent) / 100f, ink, col, col);
+                if (c.Note != "") Text(g, c.Note, 12 * k, false, dim, lx, y + 52 * k, right - lx - (s.Pinned ? 16 * k : 0));
+                if (s.Pinned) // strzałka: tu się rozwija wykres
+                {
+                    float ay = y + (c.Note == "" ? 40 : 48) * k, up = s.Open == b.Name ? -1 : 1;
+                    using (Pen p = new Pen(dim, 1.5f * k) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                        g.DrawLines(p, new[] { new PointF(right - 10 * k, ay - 2 * up * k), new PointF(right - 6 * k, ay + 2 * up * k), new PointF(right - 2 * k, ay - 2 * up * k) });
+                }
+                if (s.Open == b.Name) DrawDetails(g, x, right, y + (Row(c) + 4) * k, s, k, look);
+                y += RowAll(c, s) * k;
+            }
+        }
+        return bmp;
+    }
+
+    static void Bolt(Graphics g, float x, float y, float k)
+    {
+        PointF[] p = { new PointF(5, 0), new PointF(0, 7.5f), new PointF(3.6f, 7.5f), new PointF(2.4f, 13), new PointF(8, 5), new PointF(4.4f, 5) };
+        for (int i = 0; i < p.Length; i++) p[i] = new PointF(x + p[i].X * k, y + p[i].Y * k);
+        using (Brush b = new SolidBrush(Color.FromArgb(255, 190, 30))) g.FillPolygon(b, p);
+    }
+
+    static void Bar(Graphics g, RectangleF r, float part, Color ink, Color from, Color to)
+    {
+        using (GraphicsPath p = Round(r, r.Height / 2 - .01f))
+        using (Brush b = new SolidBrush(Color.FromArgb(32, ink))) g.FillPath(b, p);
+        part = Math.Max(0, Math.Min(1, part));
+        if (part <= 0) return;
+        using (GraphicsPath p = Round(new RectangleF(r.X, r.Y, Math.Max(r.Height, r.Width * part), r.Height), r.Height / 2 - .01f))
+        using (LinearGradientBrush b = new LinearGradientBrush(RectangleF.Inflate(r, 1, 1), from, to, 0f)) g.FillPath(b, p);
+    }
+
+    public static Point CardOffset(Size s, Rectangle strip, Rectangle screen, float k) // nad widgetem, w granicach ekranu
+    {
+        int sh = (int)(Shadow * k), gap = (int)(10 * k);
+        int x = strip.X + strip.Width / 2 - s.Width / 2;
+        x = Math.Max(screen.Left + gap - sh, Math.Min(x, screen.Right - gap + sh - s.Width));
+        int y = strip.Top - gap + sh - s.Height;
+        if (y < screen.Top) y = strip.Bottom + gap - sh; // pasek na górze ekranu
+        return new Point(x, y);
+    }
+
+    static void DrawBattery(Graphics g, Battery b, float x, float cy, float k, Color ink)
+    {
+        using (Pen sep = new Pen(Color.FromArgb(85, ink), Math.Max(1, (float)Math.Round(k)))) g.DrawLine(sep, x, cy - Pick(8, 9.5f, 11) * k, x, cy + Pick(8, 9.5f, 11) * k);
+        Color c = b.Charging || b.Percent < 0 || b.Percent > Cfg.BatteryMid ? ink : b.Percent > Cfg.BatteryLow ? Cfg.Full : Cfg.Offline; // kolor tylko, gdy bateria słaba
+
+        GraphicsState st = g.Save();
+        g.TranslateTransform(x + (Gap + 6.5f * IconScale) * k, cy);
+        g.ScaleTransform(IconScale * k, IconScale * k); // dalej współrzędne względem środka ikony
+        using (Pen p = new Pen(ink, 1.35f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+        using (Brush br = new SolidBrush(ink)) Icon(g, b.Kind, p, br);
+        if (b.Charging)
+        {
+            PointF[] bolt = { new PointF(6, -1), new PointF(1.8f, 4.4f), new PointF(4.6f, 4.4f), new PointF(3.5f, 9), new PointF(8.2f, 2.9f), new PointF(5.4f, 2.9f) };
+            using (Pen edge = new Pen(Color.FromArgb(30, 34, 40), 1.8f) { LineJoin = LineJoin.Round }) g.DrawPolygon(edge, bolt);
+            using (Brush y = new SolidBrush(Color.FromArgb(255, 205, 50))) g.FillPolygon(y, bolt);
+        }
+        g.Restore(st);
+        Text(g, b.Label, BatPx * k, true, c, x + BatTextX * k, cy + BatPx * .36f * k, 80 * k);
+    }
+
+    public static void Icon(Graphics g, string kind, Pen p, Brush br)
+    {
+        if (kind == "mysz")
+        {
+            using (GraphicsPath q = Round(new RectangleF(-4, -6, 8, 12), 3.9f)) g.DrawPath(p, q);
+            g.DrawLine(p, 0, -3.4f, 0, -1.4f);
+        }
+        else if (kind == "klawiatura")
+        {
+            using (GraphicsPath q = Round(new RectangleF(-6.5f, -4, 13, 8), 1.6f)) g.DrawPath(p, q);
+            for (int i = 0; i < 4; i++) g.FillRectangle(br, -4.6f + i * 2.6f, -1.9f, 1.4f, 1.4f);
+            g.DrawLine(p, -2.4f, 1.7f, 2.4f, 1.7f);
+        }
+        else if (kind == "sluchawki")
+        {
+            g.DrawArc(p, -5.5f, -6, 11, 12, 180, 180);
+            using (GraphicsPath q = Round(new RectangleF(-6.4f, -.5f, 3.4f, 6), 1.3f)) g.FillPath(br, q);
+            using (GraphicsPath q = Round(new RectangleF(3, -.5f, 3.4f, 6), 1.3f)) g.FillPath(br, q);
+        }
+        else if (kind == "pad")
+        {
+            using (GraphicsPath q = Round(new RectangleF(-6.8f, -4, 13.6f, 8), 3.9f)) g.DrawPath(p, q);
+            g.DrawLine(p, -4.4f, 0, -1.8f, 0);
+            g.DrawLine(p, -3.1f, -1.3f, -3.1f, 1.3f);
+            g.FillEllipse(br, 2, -1.1f, 2.2f, 2.2f);
+        }
+        else // ogólna ikona baterii
+        {
+            using (GraphicsPath q = Round(new RectangleF(-3.4f, -4.4f, 6.8f, 10), 1.4f)) g.DrawPath(p, q);
+            g.FillRectangle(br, -1.4f, -6.6f, 2.8f, 1.6f);
+        }
+    }
+
+    public static GraphicsPath Round(RectangleF r, float a)
+    {
+        GraphicsPath p = new GraphicsPath();
+        float d = a * 2;
+        p.AddArc(r.X, r.Y, d, d, 180, 90);
+        p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        p.CloseFigure();
+        return p;
+    }
+}
+
+// Jedno okienko nad jednym paskiem zadań. Każdy ekran z paskiem ma własne.
+class Strip : Form
+{
+    readonly App app;
+    public readonly IntPtr Bar;
+    public readonly bool Main;
+    readonly System.Windows.Forms.Timer rest = new System.Windows.Forms.Timer { Interval = 350 }; // karta po chwili postoju myszy
+    public bool Hidden { get { return hidden || !ready; } }
+    bool hover, light, hidden, dragging, moved, ready;
+    int dragX, dragOffset, minOffset, maxOffset;
+    Rectangle last;
+    float k = 1;
+
+    public Strip(App a, IntPtr bar, bool main)
+    {
+        app = a; Bar = bar; Main = main;
+        rest.Tick += delegate { ShowCard(); };
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.Manual;
+        Text = "FiveM Widget";
+    }
+
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            CreateParams c = base.CreateParams;
+            c.ExStyle |= 0x80000 | 0x80 | 0x8 | 0x08000000; // LAYERED | TOOLWINDOW | TOPMOST | NOACTIVATE
+            return c;
+        }
+    }
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        if (Main && m.Msg == 0x219 && m.WParam.ToInt64() == 7) app.DevicesChanged(); // coś podłączono albo odłączono
+    }
+    protected override void OnShown(EventArgs e) { base.OnShown(e); ready = true; Reposition(); }
+    void ShowCard() { rest.Stop(); if (hover && !hidden && !dragging) app.ShowCard(this, last, k, light); }
+
+    int Offset { get { return Main ? Cfg.Offset : Cfg.Offset2; } set { if (Main) Cfg.Offset = value; else Cfg.Offset2 = value; } }
+
+    public void Reposition()
+    {
+        Native.RECT rb, rt;
+        if (!ready || IsDisposed || !Native.GetWindowRect(Bar, out rb)) return;
+        bool hide = !Native.IsWindowVisible(Bar) || Covered(rb);
+        if (hide != hidden) { hidden = hide; last = Rectangle.Empty; app.HideCard(this); Native.ShowWindow(Handle, hide ? 0 : 4); }
+        if (hidden) return; // w grze kończymy tutaj
+
+        float dpi = Native.Scale(Bar);
+        // Windows 11 nie zdradza położenia zegara na dodatkowych paskach, więc liczymy jego szerokość z daty i godziny
+        int right = rb.R - (Main ? (int)(200 * dpi) : Painter.ClockWidth(dpi));
+        IntPtr tray = Native.FindWindowEx(Bar, IntPtr.Zero, Main ? "TrayNotifyWnd" : "ClockButton", null);
+        if (tray != IntPtr.Zero && Native.GetWindowRect(tray, out rt) && rt.L > rb.L && rt.L < rb.R) right = rt.L;
+
+        int w = Painter.Measure(app.View, dpi), h = rb.B - rb.T, gap = (int)(Cfg.GapPx * dpi);
+        maxOffset = Math.Max(0, right - w - gap - rb.L);
+        minOffset = Main ? 0 : -(rb.R - right); // na dodatkowym ekranie można dosunąć do krawędzi
+        int off = Math.Max(minOffset, Math.Min(Offset, maxOffset));
+        Rectangle r = new Rectangle(right - w - gap - off, rb.T, w, h);
+
+        bool l = app.LightTaskbar();
+        if (r != last || l != light || dpi != k) { last = r; light = l; k = dpi; Render(); }
+        // okno przestawiamy tylko, gdy pasek faktycznie na nie wszedł
+        Native.PT mid = new Native.PT { X = r.X + r.Width / 2, Y = r.Y + r.Height / 2 };
+        if (Native.GetAncestor(Native.WindowFromPoint(mid), 2) != Handle) Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10); // na wierzch, bez fokusu
+    }
+
+    // Widget jest częścią paska: gdy paska nie widać (gra, film, autoukrywanie), jego też nie.
+    // Sprawdzamy kilka punktów paska i pytamy Windows, czyje okno jest tam na wierzchu.
+    bool Covered(Native.RECT rb)
+    {
+        int y = (rb.T + rb.B) / 2, w = rb.R - rb.L;
+        foreach (int x in new[] { rb.L + 2, rb.L + w / 4, rb.L + w / 2, rb.L + w * 3 / 4, rb.R - 3 })
+            if (Native.GetAncestor(Native.WindowFromPoint(new Native.PT { X = x, Y = y }), 2) == Bar) return false;
+        return true;
+    }
+
+    public void Render()
+    {
+        if (last.Height <= 0 || !IsHandleCreated || IsDisposed) return;
+        using (Bitmap b = Painter.Draw(last.Height, k, light, hover, app.View)) Native.Push(Handle, b, last.Location);
+    }
+
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; Render(); rest.Stop(); rest.Start(); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; Render(); rest.Stop(); app.LeaveCard(); }
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        rest.Stop();
+        if (e.Button == MouseButtons.Right) app.HideCard();
+        if (e.Button != MouseButtons.Left) return;
+        dragging = true; moved = false; dragX = Cursor.Position.X;
+        dragOffset = Math.Max(minOffset, Math.Min(Offset, maxOffset));
+    }
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (!dragging) return;
+        int d = dragX - Cursor.Position.X;
+        if (!moved && Math.Abs(d) < 5) return;
+        if (!moved) app.HideCard();
+        moved = true;
+        Offset = Math.Max(minOffset, Math.Min(dragOffset + d, maxOffset));
+        Reposition();
+    }
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        if (e.Button == MouseButtons.Left)
+        {
+            dragging = false;
+            if (moved) Cfg.Save(); else app.Click(this, last, k, light);
+        }
+        else if (e.Button == MouseButtons.Right)
+        {
+            app.OpenPanel(last, k, -1);
+        }
+    }
+    protected override void Dispose(bool d) { if (d) { rest.Dispose(); app.HideCard(this); } base.Dispose(d); }
+}
+
+// Dane, menu i lista okienek na wszystkich ekranach.
+// Szyfrowanie klucza autora hasłem: PBKDF2, AES-256-CBC i HMAC-SHA256.
+static class Vault
+{
+    const int Rounds = 200000;
+    static byte[] Join(params byte[][] parts) { using (MemoryStream m = new MemoryStream()) { foreach (byte[] p in parts) m.Write(p, 0, p.Length); return m.ToArray(); } }
+    static byte[] Cut(byte[] b, int from, int n) { byte[] r = new byte[n]; Array.Copy(b, from, r, 0, n); return r; }
+    static byte[] Stretch(string pass, byte[] salt) { using (Rfc2898DeriveBytes d = new Rfc2898DeriveBytes(pass, salt, Rounds)) return d.GetBytes(64); }
+    static byte[] Seal(byte[] keys, byte[] data) { using (HMACSHA256 h = new HMACSHA256(Cut(keys, 32, 32))) return h.ComputeHash(data); }
+
+    public static string Close(string text, string pass)
+    {
+        byte[] salt = new byte[16], iv = new byte[16];
+        using (RNGCryptoServiceProvider rng = new RNGCryptoServiceProvider()) { rng.GetBytes(salt); rng.GetBytes(iv); }
+        byte[] keys = Stretch(pass, salt), plain = Encoding.UTF8.GetBytes(text), body;
+        using (RijndaelManaged a = new RijndaelManaged { KeySize = 256, BlockSize = 128, Mode = CipherMode.CBC, Padding = PaddingMode.PKCS7 })
+        using (ICryptoTransform t = a.CreateEncryptor(Cut(keys, 0, 32), iv)) body = Join(salt, iv, t.TransformFinalBlock(plain, 0, plain.Length));
+        return Convert.ToBase64String(Join(body, Seal(keys, body)));
+    }
+    public static string Open(string data, string pass) // null = złe hasło albo zmieniony plik
+    {
+        byte[] all;
+        try { all = Convert.FromBase64String(data.Trim()); }
+        catch (FormatException) { throw new InvalidOperationException("Plik z kluczem jest uszkodzony. Użyj kopii."); }
+        if (all.Length < 80) throw new InvalidOperationException("Plik z kluczem jest uszkodzony. Użyj kopii.");
+        byte[] body = Cut(all, 0, all.Length - 32), keys = Stretch(pass, Cut(all, 0, 16)), seal = Seal(keys, body);
+        int diff = 0;
+        for (int i = 0; i < 32; i++) diff |= seal[i] ^ all[body.Length + i];
+        if (diff != 0) return null;
+        using (RijndaelManaged a = new RijndaelManaged { KeySize = 256, BlockSize = 128, Mode = CipherMode.CBC, Padding = PaddingMode.PKCS7 })
+        using (ICryptoTransform t = a.CreateDecryptor(Cut(keys, 0, 32), Cut(body, 16, 16))) return Encoding.UTF8.GetString(t.TransformFinalBlock(body, 32, body.Length - 32));
+    }
+}
+
+// ---- aktualizacje ----
+// Nowa wersja leży w repozytorium na GitHubie: FiveMWidget.exe i wersja.txt (numer, skrót SHA-256, podpis).
+// Instalujemy wyłącznie plik podpisany kluczem autora i nowszy od obecnego.
+class Release { public Version Number; public string Hash; }
+static class Updater
+{
+    const string FileName = "FiveMWidget.exe", AfterUpdate = "--po-aktualizacji", RolledBack = "--wycofano=", Signal = "FiveMWidget_dziala";
+    const int MaxBytes = 30 * 1024 * 1024, StartWaitMs = 45000;
+    public static bool Ready { get { return Cfg.UpdateUrl != "" && Cfg.UpdateKey != ""; } }
+    public static Version Current { get { Version v = typeof(Updater).Assembly.GetName().Version; return new Version(v.Major, v.Minor, v.Build); } }
+    public static bool JustUpdated;
+    static string exe, fresh;                       // plik programu i pobrana, sprawdzona nowa wersja
+    static string Old { get { return exe + ".poprzedni"; } }
+
+    static byte[] Message(string version, string hash) { return Encoding.ASCII.GetBytes("FiveMWidget\n" + version + "\n" + hash); }
+    static string Hash(byte[] data) { using (SHA256Managed h = new SHA256Managed()) return BitConverter.ToString(h.ComputeHash(data)).Replace("-", "").ToLowerInvariant(); }
+
+    // Zwraca null, jeśli podpis się nie zgadza albo plik jest uszkodzony.
+    public static Release Parse(string text, string key)
+    {
+        Dictionary<string, string> v = new Dictionary<string, string>();
+        foreach (string line in text.Split('\n'))
+        {
+            int eq = line.IndexOf('=');
+            if (eq > 0) v[line.Substring(0, eq).Trim()] = line.Substring(eq + 1).Trim();
+        }
+        string ver, hash, sig;
+        Version n;
+        if (!v.TryGetValue("wersja", out ver) || !v.TryGetValue("sha256", out hash) || !v.TryGetValue("podpis", out sig) || !Version.TryParse(ver, out n) || n.ToString() != ver || n.Build < 0 || n.Revision >= 0) return null;
+        try
+        {
+            using (RSACryptoServiceProvider rsa = new RSACryptoServiceProvider())
+            {
+                rsa.PersistKeyInCsp = false;
+                rsa.FromXmlString(key);
+                return rsa.VerifyData(Message(ver, hash), "SHA256", Convert.FromBase64String(sig)) ? new Release { Number = n, Hash = hash } : null;
+            }
+        }
+        catch (FormatException) { return null; }
+        catch (CryptographicException) { return null; }
+    }
+
+    static byte[] Download(string file, int max)
+    {
+        HttpWebRequest q = (HttpWebRequest)WebRequest.Create(Cfg.UpdateUrl + file);
+        q.Timeout = q.ReadWriteTimeout = 30000;
+        q.UserAgent = "FiveMWidget/" + Current;
+        using (WebResponse a = q.GetResponse())
+        using (Stream s = a.GetResponseStream()) return Fetcher.ReadLimited(s, max, 300000);
+    }
+
+    // Oba w tle. Check: jest coś nowszego? Zwraca null, gdy nie ma. Get: pobiera i sprawdza plik.
+    public static Release Check(bool byHand)
+    {
+        Release r = Parse(Encoding.UTF8.GetString(Download("wersja.txt", 8192)), Cfg.UpdateKey);
+        if (r == null) throw new InvalidOperationException("Aktualizacja odrzucona: zły podpis");
+        return r.Number <= Current || (!byHand && r.Number.ToString() == Cfg.SkipVersion) ? null : r;
+    }
+    public static void Get(Release r)
+    {
+        exe = Application.ExecutablePath;
+        string file = exe + ".nowy";
+        byte[] data = Download(FileName, MaxBytes);
+        if (Hash(data) != r.Hash) throw new InvalidOperationException("Pobrany plik nie zgadza się z podpisem. Spróbuj za kilka minut");
+        File.WriteAllBytes(file, data);
+        fresh = file;
+    }
+
+    // Po zamknięciu okien: podmiana pliku, start nowej wersji i powrót do starej, jeśli nowa nie ruszy.
+    public static void Finish()
+    {
+        if (fresh == null) return;
+        string version = "";
+        bool swapped = false;
+        try
+        {
+            version = System.Reflection.AssemblyName.GetAssemblyName(fresh).Version.ToString(3);
+            Retry(delegate { File.Delete(Old); });
+            Retry(delegate { File.Move(exe, Old); });
+            swapped = true;
+            Retry(delegate { File.Move(fresh, exe); });
+            using (EventWaitHandle ok = new EventWaitHandle(false, EventResetMode.ManualReset, Signal))
+            using (Process p = Start(AfterUpdate))
+            {
+                for (int t = 0; t < StartWaitMs && !p.HasExited; t += 250)
+                    if (ok.WaitOne(250)) return;
+                if (!p.HasExited) { p.Kill(); p.WaitForExit(5000); }
+            }
+            Cfg.Log("Wersja " + version + " nie uruchomiła się, wracam do poprzedniej");
+        }
+        catch (Exception e) { Cfg.Log("Aktualizacja nieudana: " + e.Message); }
+        try
+        {
+            if (swapped)
+            {
+                Retry(delegate { File.Delete(exe); });
+                Retry(delegate { File.Move(Old, exe); });
+            }
+        }
+        catch (Exception e) { Cfg.Log(e); }
+        try { using (Start(RolledBack + version)) { } }
+        catch (Exception e) { Cfg.Log(e); }
+    }
+    static Process Start(string args) { return Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) }); }
+    static void Retry(MethodInvoker act) // antywirus potrafi na chwilę zablokować świeży plik
+    {
+        for (int i = 0; ; i++)
+            try { act(); return; }
+            catch (Exception e) { if (i >= 10 || !(e is IOException || e is UnauthorizedAccessException)) throw; Thread.Sleep(300); }
+    }
+
+    public static void ReadArgs(string[] args)
+    {
+        foreach (string a in args)
+        {
+            if (a == AfterUpdate) { JustUpdated = true; Cfg.Log("Zaktualizowano do wersji " + Current); }
+            if (a.StartsWith(RolledBack)) { Cfg.SkipVersion = a.Substring(RolledBack.Length); Cfg.Save(); }
+        }
+    }
+    public static void TellItWorks()
+    {
+        try { using (EventWaitHandle ok = EventWaitHandle.OpenExisting(Signal)) ok.Set(); }
+        catch (WaitHandleCannotBeOpenedException) { }
+        catch (Exception e) { Cfg.Log(e); }
+    }
+    public static void CleanUp()
+    {
+        foreach (string f in new[] { ".poprzedni", ".nowy" })
+            try { File.Delete(Application.ExecutablePath + f); }
+            catch (Exception) { } // jeszcze zajęty, usuniemy następnym razem
+    }
+
+    // ---- dla autora: FiveMWidget.exe --klucz oraz --podpisz ----
+    static string KeyFile { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "FiveMWidget-klucz", "klucz-prywatny.dat"); } }
+    static string OpenKeyFile { get { return Path.Combine(Path.GetDirectoryName(KeyFile), "KLUCZ PRYWATNY - nie wysylaj nikomu.xml"); } } // dawny plik bez hasła
+    public static bool AuthorTools(string[] args)
+    {
+        bool key = Array.IndexOf(args, "--klucz") >= 0, sign = Array.IndexOf(args, "--podpisz") >= 0;
+        if (!key && !sign) return false;
+        Native.DpiAware();
+        try
+        {
+            using (RSACryptoServiceProvider rsa = new RSACryptoServiceProvider(3072))
+            {
+                rsa.PersistKeyInCsp = false;
+                if (File.Exists(KeyFile)) // istniejącego klucza nigdy nie nadpisujemy
+                {
+                    if (!Unlock(rsa)) return true;
+                }
+                else if (File.Exists(OpenKeyFile))
+                {
+                    rsa.FromXmlString(File.ReadAllText(OpenKeyFile));
+                    if (!Protect(rsa)) return true;
+                    File.Delete(OpenKeyFile); // dopiero gdy zaszyfrowany plik da się odczytać
+                }
+                else if (sign) throw new InvalidOperationException("Nie ma klucza. Najpierw uruchom klucz.bat.");
+                else { Directory.CreateDirectory(Path.GetDirectoryName(KeyFile)); if (!Protect(rsa)) return true; }
+                string open = rsa.ToXmlString(false);
+                if (key)
+                {
+                    string f = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "klucz-publiczny.txt");
+                    File.WriteAllText(f, open);
+                    Say("Klucz jest gotowy", "Plik klucz-publiczny.txt (obok programu) możesz wysyłać każdemu.\n\nKlucz prywatny leży w folderze Dokumenty\\FiveMWidget-klucz. Nie wysyłaj go nikomu i zrób jego kopię, np. na pendrive.");
+                    return true;
+                }
+                if (Cfg.UpdateKey != "" && Cfg.UpdateKey != open) throw new InvalidOperationException("Ten klucz nie pasuje do klucza wpisanego w programie. Widgety odrzuciłyby taką aktualizację.");
+                string hash = Hash(File.ReadAllBytes(Application.ExecutablePath)), ver = Current.ToString();
+                string text = "wersja=" + ver + "\nsha256=" + hash + "\npodpis=" + Convert.ToBase64String(rsa.SignData(Message(ver, hash), "SHA256")) + "\n";
+                if (Parse(text, open) == null) throw new InvalidOperationException("Podpis się nie zgadza.");
+                File.WriteAllText(Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "wersja.txt"), text);
+                Say("Wersja " + ver + " podpisana", "Podpis jest w pliku wersja.txt. Na GitHub trafiają dwa pliki: FiveMWidget.exe i wersja.txt.");
+            }
+        }
+        catch (Exception e) { Say("Nie udało się", e.Message); }
+        return true;
+    }
+    static bool Unlock(RSACryptoServiceProvider rsa)
+    {
+        string data = File.ReadAllText(KeyFile), note = "Podaj hasło do klucza, żeby podpisać wersję " + Current + ".";
+        for (; ; )
+        {
+            string pass = PasswordWindow.Ask("Hasło do klucza", note, false);
+            if (pass == null) return false;
+            string xml = Vault.Open(data, pass);
+            if (xml != null) { rsa.FromXmlString(xml); return true; }
+            note = "Złe hasło. Spróbuj jeszcze raz.";
+        }
+    }
+    static bool Protect(RSACryptoServiceProvider rsa)
+    {
+        string pass = PasswordWindow.Ask("Ustaw hasło do klucza", "Od teraz podpisywanie będzie wymagać tego hasła. Zapisz je w bezpiecznym miejscu: nie da się go odzyskać, a bez niego nie wydasz kolejnej aktualizacji.", true);
+        if (pass == null) return false;
+        string xml = rsa.ToXmlString(true), part = KeyFile + ".nowy";
+        File.WriteAllText(part, Vault.Close(xml, pass));
+        if (Vault.Open(File.ReadAllText(part), pass) != xml) throw new InvalidOperationException("Nie udało się zapisać klucza z hasłem. Dawny plik zostaje bez zmian.");
+        File.Move(part, KeyFile);
+        return true;
+    }
+    static void Say(string title, string s) { Notice.Show(new Look(false), title, s, "OK", null, title == "Nie udało się"); }
+}
+
+class App : ApplicationContext
+{
+    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    readonly System.Windows.Forms.Timer place = new System.Windows.Forms.Timer { Interval = Slow };
+    readonly System.Windows.Forms.Timer poll = new System.Windows.Forms.Timer { Interval = Cfg.Refresh * 1000 };
+    readonly System.Windows.Forms.Timer power = new System.Windows.Forms.Timer { Interval = Cfg.BatterySeconds * 1000 };
+    readonly System.Windows.Forms.Timer mouse = new System.Windows.Forms.Timer { Interval = Cfg.UsbSeconds * 1000 };
+    readonly System.Windows.Forms.Timer plug = new System.Windows.Forms.Timer { Interval = 500 };
+    List<Battery> bats = new List<Battery>();
+    int scanning;
+    readonly Native.WinEvent hook; // referencja, żeby GC nie zwolnił delegata
+    Status st;
+    int fails, request;
+    readonly Control ui = new Control();        // do powrotu na wątek okien
+    readonly List<Strip> strips = new List<Strip>();
+    public View View = new View();
+
+    public App()
+    {
+        ui.CreateControl();
+        IntPtr force = ui.Handle;
+
+        place.Tick += delegate
+        {
+            if (place.Interval != Slow && Environment.TickCount - fastUntil > 0) place.Interval = Slow;
+            Sync();
+        };
+        poll.Tick += delegate { if (Active) Poll(); };
+        power.Tick += delegate { if (Active) ScanBatteries(); };
+        mouse.Tick += delegate { CountUsage(); if (Active) CheckMouse(); };
+        plug.Tick += delegate { if (scanning == 0) { plug.Stop(); CheckMouse(); } };
+        hook = OnWindowsEvent;
+        Native.SetWinEventHook(3, 3, IntPtr.Zero, hook, 0, 0, 0); // zmiana aktywnego okna
+
+        FirstAutostart();
+        RepairAutostart();
+        Changed();
+        place.Start();
+        poll.Start();
+        power.Start();
+        mouse.Start();
+        ScanBatteries();
+        if (Cfg.Server == "") ui.BeginInvoke((MethodInvoker)AskServer); else Poll();
+
+        updates.Tick += delegate
+        {
+            if (updates.Interval == 5000) {
+                Updater.TellItWorks();
+                updates.Interval = 25000;
+                if (Updater.JustUpdated && Cfg.Changes.Length > 0) new Toast(new Look(LightTaskbar()), Native.Scale(Native.FindWindow("Shell_TrayWnd", null)), "Zaktualizowano do " + Updater.Current, Cfg.Changes).Show();
+                return;
+            } // działamy od 5 sekund
+            Updater.CleanUp();
+            updates.Interval = Cfg.UpdateMinutes * 60000;
+            if (Cfg.AutoUpdate) CheckUpdate(false);
+        };
+        updates.Start();
+        install.Tick += delegate { if (!Busy) { install.Stop(); SaveUsage(); HideCard(); ExitThread(); } }; // resztę robi Updater.Finish
+    }
+
+    // ---- aktualizacje ----
+    readonly System.Windows.Forms.Timer updates = new System.Windows.Forms.Timer { Interval = 5000 };
+    readonly System.Windows.Forms.Timer install = new System.Windows.Forms.Timer { Interval = 2000 };
+    readonly int startedAt = Environment.TickCount;
+    bool checking;
+    // nie przerywamy gry, otwartego panelu, pytania ani oglądanej karty
+    bool Busy { get { return !Visible || Native.FullScreenApp() || asking || panel != null || card != null || scanning != 0; } }
+    DateTime later = DateTime.MinValue;       // po „Później” samoczynna aktualizacja czeka dobę
+    void CheckUpdate(bool byHand)
+    {
+        if (!Updater.Ready || checking || install.Enabled || (!byHand && DateTime.Now < later)) return;
+        Release found = null;
+        Background(delegate { found = Updater.Check(byHand); if (found != null && !byHand) Updater.Get(found); }, delegate(string error)
+        {
+            if (error == null && found != null && !byHand) install.Start(); // samoczynnie: bez pytania
+            else if (!byHand) return;
+            else if (error != null) Tell("Nie udało się sprawdzić", error);
+            else if (found == null) Tell("Wszystko aktualne", "Masz najnowszą wersję " + Updater.Current + ".", false);
+            else AskUpdate(found);
+        });
+    }
+    void AskUpdate(Release r)
+    {
+        if (asking) return;
+        asking = true;
+        bool now;
+        try { now = Notice.Show(new Look(LightTaskbar()), "Dostępna aktualizacja", "Jest nowa wersja " + r.Number + ", a Ty masz " + Updater.Current + ".\n\nWidget zniknie na chwilę i uruchomi się ponownie. Ustawienia zostaną.", "Aktualizuj teraz", "Później", false); }
+        finally { asking = false; }
+        if (now) ClosePanel();
+        if (!now) { later = DateTime.Now.AddDays(1); return; }
+        if (checking || install.Enabled) return;
+        Background(delegate { Updater.Get(r); }, delegate(string error) { if (error == null) install.Start(); else Tell("Aktualizacja się nie udała", error); });
+    }
+    void Tell(string title, string text, bool bad = true)
+    {
+        if (asking) return;
+        asking = true;
+        try { Notice.Show(new Look(LightTaskbar()), title, text, "OK", null, bad); }
+        finally { asking = false; }
+    }
+    void Background(MethodInvoker work, Action<string> done)
+    {
+        checking = true;
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            string error = null;
+            try { work(); }
+            catch (Exception e) { error = e.Message; Cfg.Log("Aktualizacja: " + e.Message); }
+            ui.BeginInvoke((MethodInvoker)delegate { checking = false; done(error); });
+        });
+    }
+
+    // ---- oszczędzanie: zwykle czekamy na zdarzenia Windows, a sami zaglądamy raz na sekundę ----
+    const int Slow = 1000, Fast = 150;
+    int fastUntil, lastSync, lastPoll, lastScan;
+    readonly List<IntPtr> barHooks = new List<IntPtr>();
+    bool wasVisible = true;
+    bool Visible { get { return strips.Exists(delegate(Strip s) { return !s.Hidden; }); } }
+
+    bool Active { get { return Cfg.InGame || Visible; } } // czy w tej chwili pobierać dane
+
+    void OnWindowsEvent(IntPtr h, uint ev, IntPtr hwnd, int obj, int child, uint thread, uint time)
+    {
+        if (ev != 3 && (obj != 0 || !strips.Exists(delegate(Strip s) { return s.Bar == hwnd; }))) return;
+        // przez chwilę po zmianie okna sprawdzamy częściej, bo gra najpierw się pojawia, a potem rozciąga na ekran
+        fastUntil = Environment.TickCount + 1500;
+        if (place.Interval != Fast) place.Interval = Fast;
+        if (Environment.TickCount - lastSync > 40) Sync();
+    }
+
+    // zdarzenia samych pasków zadań: pokazanie, ukrycie, przesunięcie
+    void HookBars()
+    {
+        foreach (IntPtr h in barHooks) Native.UnhookWinEvent(h);
+        barHooks.Clear();
+        List<uint> seen = new List<uint>();
+        foreach (Strip s in strips)
+        {
+            uint pid, tid = Native.GetWindowThreadProcessId(s.Bar, out pid);
+            if (tid == 0 || seen.Contains(tid)) continue;
+            seen.Add(tid);
+            barHooks.Add(Native.SetWinEventHook(0x8002, 0x8004, IntPtr.Zero, hook, pid, tid, 0));
+            barHooks.Add(Native.SetWinEventHook(0x800B, 0x800B, IntPtr.Zero, hook, pid, tid, 0));
+        }
+    }
+
+    bool light; int lightAt; bool lightKnown;
+    public bool LightTaskbar() // jasny czy ciemny motyw, sprawdzany co 5 sekund
+    {
+        if (lightKnown && Environment.TickCount - lightAt < 5000) return light;
+        lightKnown = true; lightAt = Environment.TickCount;
+        try
+        {
+            object v = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme", 0);
+            light = v is int && (int)v == 1;
+        }
+        catch (Exception) { light = false; }
+        return light;
+    }
+
+    // ---- okienka: po jednym na każdy pasek zadań ----
+    bool syncing;
+    void Sync()
+    {
+        if (syncing) return; // tworzenie okna potrafi wywołać Sync ponownie
+        syncing = true;
+        lastSync = Environment.TickCount;
+        bool changed = false;
+        try
+        {
+            IntPtr main = Native.FindWindow("Shell_TrayWnd", null);
+            List<IntPtr> bars = new List<IntPtr>();
+            if (main != IntPtr.Zero) bars.Add(main);
+            IntPtr b = IntPtr.Zero;
+            while (Cfg.AllScreens && bars.Count < 16 && (b = Native.FindWindowEx(IntPtr.Zero, b, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero) bars.Add(b);
+
+            foreach (Strip s in strips.ToArray())
+                if (s.IsDisposed || !bars.Contains(s.Bar)) { strips.Remove(s); s.Dispose(); changed = true; } // odłączony monitor albo restart explorera
+            foreach (IntPtr bar in bars)
+                if (!strips.Exists(delegate(Strip s) { return s.Bar == bar; }))
+                {
+                    Strip s = new Strip(this, bar, bar == main);
+                    strips.Add(s);
+                    s.Show();
+                    changed = true;
+                }
+            if (changed) HookBars();
+            foreach (Strip s in strips) s.Reposition();
+
+            // w grze nic nie pobieramy (chyba że włączono „Odświeżaj też w grze”); po powrocie odświeżamy, jeśli dane są stare
+            bool vis = Visible;
+            if (vis && !wasVisible)
+            {
+                if (Environment.TickCount - lastPoll > RefreshNow * 1000) Poll();
+                if (Environment.TickCount - lastScan > Cfg.BatterySeconds * 1000) ScanBatteries();
+            }
+            wasVisible = vis;
+        }
+        finally { syncing = false; }
+    }
+
+    void Changed()
+    {
+        View v = MakeView(Cfg.Server, st, Shown());
+        bool same = v.Sign() == View.Sign();
+        View = v;
+        PaintCard();
+        if (panel != null) panel.Invalidate();
+        if (same && strips.Count > 0) return; // te same liczby, nie ma co rysować
+        Sync();
+        foreach (Strip s in strips) if (!s.Hidden) s.Render();
+    }
+
+    // ---- panel zarządzania ----
+    PanelWindow panel;
+    void OpenPanel(int tab) { OpenPanel(Screen.PrimaryScreen.Bounds, Native.Scale(Native.FindWindow("Shell_TrayWnd", null)), tab); }
+    public void OpenPanel(Rectangle at, float k, int tab)
+    {
+        HideCard();
+        if (panel == null)
+        {
+            panel = new PanelWindow(this, new Look(LightTaskbar()), k, Screen.FromRectangle(at).WorkingArea, tab);
+            panel.FormClosed += delegate { PanelWindow p = panel; panel = null; if (p != null) ui.BeginInvoke((MethodInvoker)p.Dispose); };
+            panel.Show();
+        }
+        else if (tab >= 0) panel.ShowTab(tab);
+        Native.SetForegroundWindow(panel.Handle);
+        panel.Activate();
+    }
+    void ClosePanel() { if (panel != null) panel.Close(); }
+
+    public string PanelStatus()
+    {
+        if (Cfg.Server == "") return "Wpisz adres i kliknij Zapisz";
+        if (st == null) return "Łączenie z serwerem";
+        return st.Ok ? "Online, " + st.Players + (st.Max > 0 ? " z " + st.Max : "") + " graczy" : st.NotFound ? "Offline, brak na liście serwerów" : "Serwer nie odpowiada";
+    }
+    public List<PanelRow> PanelRows(int tab)
+    {
+        List<PanelRow> r = new List<PanelRow>();
+        if (tab == 1) r.Add(new PanelRow { Name = "Pokazuj na wszystkich ekranach", Note = "Na każdym pasku zadań", On = Cfg.AllScreens, Flip = delegate { Cfg.AllScreens = !Cfg.AllScreens; Cfg.Save(); Sync(); } });
+        if (tab == 2)
+        {
+            r.Add(new PanelRow { Name = "Pokazuj baterie", Note = "Wszystkie naraz", On = Cfg.ShowBatteries, Flip = delegate { Cfg.ShowBatteries = !Cfg.ShowBatteries; Cfg.Save(); Changed(); ScanBatteries(); } });
+            if (bats.Count == 0) r.Add(new PanelRow { Name = "Nie wykryto urządzeń", Note = "Uśpione pojawią się po poruszeniu" });
+            if (Cfg.ShowBatteries)
+                foreach (Battery b in bats)
+                {
+                    string key = Key(b), note = Describe(b);
+                    r.Add(new PanelRow { Icon = b.Kind, Name = b.Name, Note = b.Label + (note == "" ? "" : ", " + char.ToLower(note[0]) + note.Substring(1)), On = !Cfg.HiddenBatteries.Contains(key), Flip = delegate
+                    {
+                        if (!Cfg.HiddenBatteries.Remove(key)) Cfg.HiddenBatteries.Add(key);
+                        Cfg.Save(); Changed();
+                    } });
+                }
+        }
+        if (tab == 3)
+        {
+            r.Add(new PanelRow { Name = "Uruchamiaj z Windowsem", Note = "Widget włącza się razem z komputerem", On = AutostartOn(), Flip = delegate { ToggleAutostart(); } });
+            if (Updater.Ready) r.Add(new PanelRow { Name = "Aktualizuj automatycznie", Note = "Nowe wersje instalują się same", On = Cfg.AutoUpdate, Flip = delegate { Cfg.AutoUpdate = !Cfg.AutoUpdate; Cfg.Save(); if (Cfg.AutoUpdate) CheckUpdate(false); } });
+            r.Add(new PanelRow { Name = "Odświeżaj też w grze", Note = "Po wyjściu z gry liczby są od razu aktualne", On = Cfg.InGame, Flip = delegate { Cfg.InGame = !Cfg.InGame; Cfg.Save(); } });
+        }
+        return r;
+    }
+    public void PanelAction(string what)
+    {
+        if (what == "join") { ClosePanel(); Join(); }
+        else if (what == "refresh") { Poll(); ScanBatteries(); }
+        else if (what == "server") { st = null; fails = 0; Changed(); Poll(); }
+        else if (what == "size") Changed();
+        else if (what == "position") { Cfg.Offset = Cfg.Offset2 = 0; Cfg.Save(); Sync(); }
+        else if (what == "update") CheckUpdate(true);
+        else if (what == "close") { ClosePanel(); SaveUsage(); ExitThread(); }
+    }
+    // Kliknięcie widgetu: karta zostaje na ekranie, drugie kliknięcie ją zamyka. Przy okazji odświeżamy dane.
+    public void Click(Strip s, Rectangle at, float k, bool isLight)
+    {
+        if (Cfg.Server == "") { AskServer(); return; }
+        if ((card != null && state.Pinned && cardFor == s) || Environment.TickCount - closedAt < 250) { HideCard(); return; }
+        ShowCard(s, at, k, isLight, true);
+        Poll();
+        ScanBatteries();
+    }
+
+    // ---- dane ----
+    void Poll()
+    {
+        string server = Cfg.Server;
+        if (server == "") return;
+        lastPoll = Environment.TickCount;
+        int id = ++request;
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            Status s = null;
+            try { s = Fetcher.Get(server); }
+            catch (Exception e) { Cfg.Log(e); }
+            Post(delegate { if (id == request) Apply(s); });
+        });
+    }
+    void Post(MethodInvoker f)
+    {
+        try { ui.BeginInvoke(f); }
+        catch (InvalidOperationException) { } // program zamknięty w trakcie
+    }
+
+    // ---- jak często pytać o graczy ----
+    DateTime liveUntil = DateTime.MinValue;     // „na żywo” działa tylko przez godzinę i nie zapisuje się na stałe
+    bool Live { get { return DateTime.Now < liveUntil && Cfg.Server.Contains(":"); } }
+    int RefreshNow { get { return Live ? Cfg.RefreshChoices[0] : Cfg.Server.Contains(":") ? Cfg.Refresh : Math.Max(Cfg.Refresh, Cfg.CodeSeconds); } }
+    void SetPace()
+    {
+        int every = RefreshNow;
+        if (fails > 0 && neverOk && fails <= 6) every = 10;                       // po starcie Windows sieć bywa jeszcze niegotowa
+        else if (fails > 0 && every < 60) every = Math.Min(60, every << Math.Min(fails, 4)); // serwer nie odpowiada: pytamy coraz rzadziej
+        if (poll.Interval != every * 1000) poll.Interval = every * 1000;
+    }
+    public int PaceIndex { get { return Array.IndexOf(Cfg.RefreshChoices, RefreshNow); } }
+    public bool PaceAllowed(int i) { return Cfg.Server.Contains(":") || Cfg.RefreshChoices[i] >= Cfg.CodeSeconds; }
+    public string PaceNote()
+    {
+        if (Cfg.Server != "" && !Cfg.Server.Contains(":")) return "Kod cfx.re: od 1 min";
+        return Live ? "Na żywo do " + liveUntil.ToString("t") : "Na żywo: przez godzinę";
+    }
+    public void SetRefresh(int i)
+    {
+        if (!PaceAllowed(i)) return;
+        if (i == 0) liveUntil = DateTime.Now.AddMinutes(Cfg.LiveMinutes);
+        else { liveUntil = DateTime.MinValue; Cfg.Refresh = Cfg.RefreshChoices[i]; Cfg.Save(); }
+        SetPace();
+        Poll();
+    }
+
+    bool neverOk = true;
+    void Apply(Status s)
+    {
+        if (s != null && s.Ok) neverOk = false;
+        if (s != null) { fails = 0; st = s; }
+        else if (++fails >= Cfg.FailsBeforeOffline || st == null) st = new Status();
+        SetPace();
+        Changed();
+    }
+
+    public static View MakeView(string server, Status s, List<Battery> bats)
+    {
+        View v = new View { Bats = bats };
+        if (server == "") { v.Big = "Ustaw serwer"; v.Bottom = "Ustaw serwer"; v.Wait = true; return v; }
+        string name = Cfg.Name != "" ? Cfg.Name : s != null && s.Name != "" ? s.Name : "";
+        if (s == null) { v.Big = "..."; v.Bottom = name == "" ? "Łączenie" : name; v.Wait = true; return v; }
+        if (!s.Ok) { v.Big = "Offline"; v.Bottom = name != "" ? name : s.NotFound ? "Brak na liście" : "Brak odpowiedzi"; v.Off = true; return v; }
+        v.Big = s.Players.ToString();
+        v.Small = s.Max > 0 ? "/ " + s.Max : "";
+        v.Bottom = name == "" ? "graczy" : name;
+        v.Fill = s.Max > 0 ? (float)s.Players / s.Max : 0;
+        v.Full = s.Max > 0 && s.Players >= s.Max;
+        return v;
+    }
+
+    // ---- karta po najechaniu ----
+    Card card; Strip cardFor; Rectangle cardAt; float cardK; bool cardLight;
+    readonly CardState state = new CardState();
+    readonly BatHistory history = Cfg.LoadHistory();
+    int closedAt = Environment.TickCount - 1000;
+    public void ShowCard(Strip s, Rectangle at, float k, bool isLight) { if (card == null || !state.Pinned) ShowCard(s, at, k, isLight, false); }
+    void ShowCard(Strip s, Rectangle at, float k, bool isLight, bool pin)
+    {
+        HideCard();
+        if (Cfg.Server == "") return;
+        cardFor = s; cardAt = at; cardK = k; cardLight = isLight;
+        state.Pinned = pin; state.Hot = "";
+        if (!pin) state.Open = "";
+        card = new Card(pin);
+        if (pin)
+        {
+            card.Moved = delegate(PointF p)
+            {
+                string hot = state.At(p);
+                if (hot == state.Hot || card == null) return;
+                state.Hot = hot;
+                card.Cursor = hot == "" ? Cursors.Default : Cursors.Hand;
+                PaintCard();
+            };
+            card.Clicked = delegate(PointF p)
+            {
+                string hit = state.At(p);
+                if (hit == "h24") state.Hours = 24;
+                else if (hit == "h168") state.Hours = 168;
+                else if (hit.StartsWith("b")) state.Open = state.Open == hit.Substring(1) ? "" : hit.Substring(1);
+                else return;
+                PaintCard();
+            };
+            card.Lost = delegate { closedAt = Environment.TickCount; HideCard(); };
+        }
+        PaintCard();
+        Native.ShowWindow(card.Handle, pin ? 5 : 4);
+        if (pin) { Native.SetForegroundWindow(card.Handle); card.Activate(); }
+    }
+    public void LeaveCard() { if (!state.Pinned) HideCard(); } // przypięta karta nie znika po zabraniu myszy
+    public void HideCard(Strip s) { if (s == cardFor) HideCard(); }
+    public void HideCard()
+    {
+        if (card == null) return;
+        Card c = card; card = null; cardFor = null;
+        state.Pinned = false;
+        c.Lost = null; c.Moved = null; c.Clicked = null;
+        c.Hide();
+        ui.BeginInvoke((MethodInvoker)c.Dispose); // możemy być w środku obsługi zdarzenia tego okna
+    }
+    void PaintCard()
+    {
+        if (card == null) return;
+        List<CardRow> rows = new List<CardRow>();
+        foreach (Battery b in View.Bats) rows.Add(new CardRow { Bat = b, Note = Describe(b) });
+        string status = st == null ? "Łączenie" : st.Ok ? (View.Full ? "Serwer pełny" : "Online") : st.NotFound ? "Offline, brak na liście" : "Offline";
+        if (Updater.JustUpdated && Environment.TickCount - startedAt < 600000) status += ", nowa wersja " + Updater.Current;
+        state.Now = DateTime.Now;
+        Battery open = View.Bats.Find(delegate(Battery b) { return b.Name == state.Open; });
+        if (open == null) state.Open = "";
+        else
+        {
+            state.Points = history.Of(open.Name);
+            double rate = usage.Rate(open.Name);
+            state.Facts = new[] {
+                "Dziś zużyte", BatHistory.Used(state.Points, state.Now.Date) + "%",
+                "Średnio", rate > 0 ? rate.ToString("0.0") + "% / godz." : "uczę się",
+                "Ładowanie", open.Charging ? "teraz" : BatHistory.LastCharge(state.Points, state.Now) };
+        }
+        using (Bitmap b = Painter.DrawCard(View, rows, View.Bottom, status, cardK, cardLight, state))
+            Native.Push(card.Handle, b, Painter.CardOffset(b.Size, cardAt, Screen.FromRectangle(cardAt).Bounds, cardK));
+    }
+    string Describe(Battery b)
+    {
+        if (b.Cable && b.Id.StartsWith("ry:")) return "Ładuje się, poziom sprzed podłączenia";
+        if (b.Charging) return "Ładuje się";
+        string t = usage.Text(b, DateTime.Now);
+        if ((DateTime.Now - b.Seen).TotalMinutes > 6) t = "Uśpione, odczyt z " + b.Seen.ToString("HH:mm");
+        return t == "" ? "" : char.ToUpper(t[0]) + t.Substring(1);
+    }
+
+    // ---- baterie ----
+    List<Battery> Shown()
+    {
+        List<Battery> r = new List<Battery>();
+        if (Cfg.ShowBatteries)
+            foreach (Battery b in bats)
+                if (r.Count < Cfg.BatteryMax && !Cfg.HiddenBatteries.Contains(Key(b))) r.Add(b);
+        return r;
+    }
+    static string Key(Battery b) { return b.Name.Replace("|", " "); }
+
+    readonly Usage usage = Cfg.LoadUsage();
+    int usageAt = Environment.TickCount, savedAt = Environment.TickCount;
+    void CountUsage()
+    {
+        int now = Environment.TickCount, passed = now - usageAt;
+        usageAt = now;
+        // powyżej 5 minut bez myszy i klawiatury nie liczymy; długa dziura między tyknięciami to uśpiony komputer
+        if (passed > 0 && passed < 15000 && Native.IdleMs() < 300000) usage.Add(passed / 3600000.0);
+        if (now - savedAt > 900000) SaveUsage();
+    }
+    void SaveUsage() { savedAt = Environment.TickCount; Cfg.SaveUsage(usage); }
+
+    // Windows zgłasza podłączenie kabla kilkoma komunikatami naraz, więc chwilę czekamy i sprawdzamy raz.
+    public void DevicesChanged()
+    {
+        if (!Cfg.ShowBatteries) return;
+        plug.Stop();
+        if (Visible) plug.Start();
+        else lastScan = Environment.TickCount - Cfg.BatterySeconds * 1000 - 1; // w grze: sprawdzimy po powrocie
+    }
+
+    void ScanBatteries() { lastScan = Environment.TickCount; InBackground(Batteries.Scan); }
+    void CheckMouse() { InBackground(Batteries.Watch); }
+
+    void InBackground(Func<List<Battery>> work)
+    {
+        if (!Cfg.ShowBatteries || Interlocked.Exchange(ref scanning, 1) == 1) return;
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            List<Battery> r = null;
+            try { r = work(); }
+            catch (Exception e) { Cfg.Log(e); }
+            finally { Interlocked.Exchange(ref scanning, 0); }
+            if (r != null) Post(delegate
+            {
+                bats = r;
+                bool save = false;
+                foreach (Battery b in r) save |= usage.Note(b);
+                if (save) SaveUsage();
+                save = false;
+                foreach (Battery b in r) save |= history.Note(b, DateTime.Now);
+                if (save) Cfg.SaveHistory(history);
+                Changed();
+            });
+        });
+    }
+
+    // ---- akcje ----
+    void Join()
+    {
+        // Cfg.Server przeszedł przez Normalize, więc zawiera tylko [a-z0-9.:-]
+        string product = st != null && st.RedM ? "RedM" : "FiveM";
+        string url = product.ToLowerInvariant() + "://connect/" + (Cfg.Server.Contains(":") ? Cfg.Server : "cfx.re/join/" + Cfg.Server);
+        string exe = FindGame(product);
+        Cfg.Log("Dołączanie: " + (exe ?? "link systemowy") + " " + url);
+        Native.Humble(false); // gra dziedziczy priorytet po widgecie, a ma działać na pełnych obrotach
+        try
+        {
+            // FiveM pozwala się uruchomić tylko z Eksploratora Windows albo przeglądarki, dlatego robimy to,
+            // co skrót na pulpicie: zapisujemy skrót do gry z adresem serwera i otwieramy go Eksploratorem.
+            string open = exe == null ? url : Cfg.Shortcut(exe, "\"" + url + "\"");
+            ProcessStartInfo i = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), "\"" + open + "\"") { UseShellExecute = false };
+            using (Process.Start(i)) { }
+        }
+        catch (Exception e)
+        {
+            Cfg.Log(e);
+            Tell("Nie udało się uruchomić " + product, e.Message.Trim() + "\n\nUruchom grę raz ręcznie i spróbuj ponownie.");
+        }
+        finally { Native.Humble(true); }
+    }
+
+    // Link fivem:// bywa zapisany z plikiem pomocniczym z cache\subprocess, który zamyka się bez słowa.
+    // Dlatego szukamy właściwego pliku gry, a z linku korzystamy dopiero, gdy go nie ma.
+    static string FindGame(string product)
+    {
+        List<string> dirs = new List<string>();
+        try
+        {
+            using (RegistryKey r = Registry.CurrentUser.OpenSubKey(@"Software\CitizenFX\" + product))
+            {
+                string last = r == null ? null : r.GetValue("Last Run Location") as string;
+                if (!string.IsNullOrEmpty(last)) { last = last.TrimEnd(new[] { '\\', '/' }); dirs.Add(last); dirs.Add(Path.GetDirectoryName(last)); }
+            }
+            using (RegistryKey r = Registry.CurrentUser.OpenSubKey(@"Software\Classes\" + product + @".ProtocolHandler\shell\open\command"))
+            {
+                Match m = Regex.Match((r == null ? null : r.GetValue(null) as string) ?? "", "^\"([^\"]+)\"");
+                for (string d = m.Success ? Path.GetDirectoryName(m.Groups[1].Value) : null; !string.IsNullOrEmpty(d); d = Path.GetDirectoryName(d)) dirs.Add(d);
+            }
+        }
+        catch (Exception e) { Cfg.Log(e); }
+        dirs.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), product));
+        foreach (string d in dirs)
+        {
+            if (string.IsNullOrEmpty(d) || d.IndexOf(@"cache\subprocess", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+            string f = Path.Combine(d, product + ".exe");
+            if (File.Exists(f)) return f;
+        }
+        return null;
+    }
+
+    bool asking;
+    void AskServer() { OpenPanel(0); }
+
+    // Windows trzyma osobno listę programów, a osobno to, czy użytkownik wyłączył je w Menedżerze zadań
+    const string ApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+    static string AutostartLine { get { return "\"" + Application.ExecutablePath + "\" --autostart"; } }
+    static bool AutostartOn()
+    {
+        using (RegistryKey r = Registry.CurrentUser.OpenSubKey(RunKey))
+            if (r == null || r.GetValue("FiveMWidget") == null) return false;
+        return !BlockedInTaskManager();
+    }
+    static bool BlockedInTaskManager()
+    {
+        using (RegistryKey r = Registry.CurrentUser.OpenSubKey(ApprovedKey))
+        {
+            byte[] v = r == null ? null : r.GetValue("FiveMWidget") as byte[];
+            return v != null && v.Length > 0 && (v[0] & 1) == 1; // nieparzysty = wyłączony w Menedżerze zadań
+        }
+    }
+    // Przy pierwszym uruchomieniu włączamy autostart sami. Kto go potem wyłączy, ma go wyłączony na stałe.
+    static void FirstAutostart()
+    {
+        if (Cfg.AutostartSet) return;
+        Cfg.AutostartSet = true;
+        Cfg.Save();
+        if (!AutostartOn() && !BlockedInTaskManager()) ToggleAutostart();
+    }
+    static void ToggleAutostart()
+    {
+        try
+        {
+            bool on = AutostartOn();
+            using (RegistryKey r = Registry.CurrentUser.CreateSubKey(RunKey))
+                if (on) r.DeleteValue("FiveMWidget", false);
+                else r.SetValue("FiveMWidget", AutostartLine);
+            if (!on)
+                using (RegistryKey r = Registry.CurrentUser.OpenSubKey(ApprovedKey, true))
+                    if (r != null) r.DeleteValue("FiveMWidget", false); // włączenie w menu cofa dawne wyłączenie
+        }
+        catch (Exception e) { Cfg.Log(e); }
+    }
+    // Plik przeniesiony albo pobrany pod inną nazwą: poprawiamy wpis, inaczej Windows szuka go w starym miejscu.
+    static void RepairAutostart()
+    {
+        try
+        {
+            using (RegistryKey r = Registry.CurrentUser.OpenSubKey(RunKey, true))
+            {
+                string old = r == null ? null : r.GetValue("FiveMWidget") as string;
+                if (old == null || old == AutostartLine) return;
+                r.SetValue("FiveMWidget", AutostartLine);
+                Cfg.Log("Poprawiony wpis autostartu: " + old + " -> " + AutostartLine);
+            }
+        }
+        catch (Exception e) { Cfg.Log(e); }
+    }
+}
+
+static class Native
+{
+    [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
+    public static bool FullScreenApp() { int s; return SHQueryUserNotificationState(out s) == 0 && (s == 2 || s == 3 || s == 4); } // gra, film lub prezentacja na pełnym ekranie
+
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+    [StructLayout(LayoutKind.Sequential)] public struct PT { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential, Pack = 1)] struct BLEND { public byte Op, Flags, Alpha, Format; }
+    public delegate void WinEvent(IntPtr h, uint ev, IntPtr hwnd, int obj, int child, uint thread, uint time);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [StructLayout(LayoutKind.Sequential)] struct LASTINPUT { public int Size; public uint Time; }
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUT i);
+    public static uint IdleMs() // ile czasu od ostatniego ruchu myszą lub klawisza (Windows nie mówi jakiego)
+    {
+        LASTINPUT i = new LASTINPUT { Size = 8 };
+        return GetLastInputInfo(ref i) ? unchecked((uint)Environment.TickCount - i.Time) : 0;
+    }
+
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int n);
+    public static bool RoundCorners(IntPtr h, Color border) // zaokrąglone rogi okna, działa od Windows 11
+    {
+        try
+        {
+            int round = 2, c = border.R | border.G << 8 | border.B << 16;
+            if (DwmSetWindowAttribute(h, 33, ref round, 4) != 0) return false;
+            DwmSetWindowAttribute(h, 34, ref c, 4);
+            return true;
+        }
+        catch (Exception) { return false; }
+    }
+
+    [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr h);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("kernel32.dll")] static extern bool SetProcessInformation(IntPtr h, int c, int[] v, int n);
+
+    // niższy priorytet niż gra i tryb oszczędny Windows (na nowszych Intelach rdzenie E)
+    public static void Humble() { Humble(true); }
+    public static void Humble(bool on) // niski priorytet i tryb oszczędny
+    {
+        try
+        {
+            using (Process p = Process.GetCurrentProcess())
+            {
+                p.PriorityClass = on ? ProcessPriorityClass.BelowNormal : ProcessPriorityClass.Normal;
+                SetProcessInformation(p.Handle, 4, new[] { 1, 1, on ? 1 : 0 }, 12);
+            }
+        }
+        catch (Exception) { } // starszy Windows
+    }
+
+    [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(PT p);
+    [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint f);
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr c);
+    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+
+    public static void DpiAware() // osobna skala dla każdego monitora
+    {
+        try { if (SetProcessDpiAwarenessContext(new IntPtr(-4))) return; }
+        catch (EntryPointNotFoundException) { }
+        SetProcessDPIAware();
+    }
+    public static float Scale(IntPtr h)
+    {
+        try { uint d = GetDpiForWindow(h); if (d > 0) return d / 96f; }
+        catch (EntryPointNotFoundException) { }
+        using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) return g.DpiX / 96f;
+    }
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int hh, uint f);
+    [DllImport("user32.dll")] public static extern IntPtr SetWinEventHook(uint a, uint b, IntPtr m, WinEvent cb, uint p, uint t, uint f);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+    [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr d, ref PT p, ref PT s, IntPtr src, ref PT sp, int key, ref BLEND b, int f);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr h);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr h);
+    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr h, IntPtr o);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+
+    public static void Push(IntPtr wnd, Bitmap bmp, Point at)
+    {
+        IntPtr screen = GetDC(IntPtr.Zero), mem = CreateCompatibleDC(screen), h = IntPtr.Zero, old = IntPtr.Zero;
+        try
+        {
+            h = bmp.GetHbitmap(Color.FromArgb(0));
+            old = SelectObject(mem, h);
+            PT p = new PT { X = at.X, Y = at.Y }, s = new PT { X = bmp.Width, Y = bmp.Height }, z = new PT();
+            BLEND b = new BLEND { Alpha = 255, Format = 1 };
+            UpdateLayeredWindow(wnd, screen, ref p, ref s, mem, ref z, 0, ref b, 2);
+        }
+        finally
+        {
+            if (h != IntPtr.Zero) { SelectObject(mem, old); DeleteObject(h); }
+            DeleteDC(mem);
+            ReleaseDC(IntPtr.Zero, screen);
+        }
+    }
+}
+
+static class Program
+{
+    [STAThread]
+    static void Main(string[] args)
+    {
+        if (Updater.AuthorTools(args)) return;
+        bool first;
+        using (Mutex m = new Mutex(true, "FiveMWidget_jedna_instancja", out first))
+        {
+            if (!first) return;
+            ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; // TLS 1.2
+            Native.Humble();
+            Native.DpiAware();
+            Application.EnableVisualStyles();
+            Application.ThreadException += delegate(object o, ThreadExceptionEventArgs e) { Cfg.Log(e.Exception); };
+            Cfg.Load();
+            if (Array.IndexOf(args, "--autostart") >= 0) Cfg.Log("Start razem z Windowsem");
+            Updater.ReadArgs(args);
+            try { Application.Run(new App()); }
+            catch (Exception e) { Cfg.Log("Program zatrzymany: " + e); throw; }
+        }
+        Updater.Finish(); // dopiero po zwolnieniu blokady jednej instancji
+    }
+}

@@ -1,2 +1,5 @@
 *.exe binary
+*.ttf binary
+*.png binary
+*.bat -text
 wersja.txt -text
