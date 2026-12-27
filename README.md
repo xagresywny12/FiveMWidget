@@ -7,7 +7,7 @@ Widget na pasek zadań Windows 10/11. Pokazuje liczbę graczy na serwerze FiveM/
 1. Pobierz [FiveMWidget.exe](https://github.com/xagresywny12/FiveMWidget/raw/main/FiveMWidget.exe) i zapisz go w stałym miejscu, w którym masz prawo zapisu (nie w `Program Files`).
 2. Uruchom plik i wpisz adres serwera.
 
-Widget uruchamia się razem z Windowsem, a kolejne wersje instalują się same. Jedno i drugie można wyłączyć w menu pod prawym przyciskiem myszy.
+Widget uruchamia się razem z Windowsem, a kolejne wersje instalują się same. Jedno i drugie można wyłączyć w panelu, który otwiera prawy przycisk myszy na widgecie.
 Plik `wersja.txt` zawiera numer i podpis aktualizacji, nie trzeba go pobierać.
 
 ## Informacje
