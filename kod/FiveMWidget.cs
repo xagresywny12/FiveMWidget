@@ -21,8 +21,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
-[assembly: System.Reflection.AssemblyVersion("1.5.3.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.5.3.0")]
+[assembly: System.Reflection.AssemblyVersion("1.6.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.6.0.0")]
 [assembly: System.Reflection.AssemblyTitle("FiveM Widget")]
 [assembly: System.Reflection.AssemblyProduct("FiveM Widget")]
 
@@ -58,7 +58,8 @@ static class Cfg
     public const string UpdateKey = "<RSAKeyValue><Modulus>3fjCA9fBmMNjMJx/t4Ru/Ix4d5D/4rCWVKEwbdnn5H+UhsDLApmOeEBbZpHOyv+zNA084St/h9ARvddhMmNfDTcLucocvvxppaH/0Uxqlo/L27Atg268TQ7EjI9/WYLmX6VctxUUFXCDgysouIQ67CpayV0LbmXfgDSI7U+1edSFxQ5RggyNjb9GFJLhJRGzJSONEcA8+c+jyO8eYCXvMHTl0SoqfjpvZ9RmLGSTCee/VatJ/M7vP3kKBoe58Q3THhttulsf/gnkO9MTKsxL7Y8u2tOAq2oLFIfflCSVvsHVYzwOdd3IIcKODArKPqqDB0dPtBEtF56rPlwafhA7EyXt266QalZK66fKX6Hj4RBcHJ9nxb8w1aBcYsJbp40MRyuA1FgPcHBibTgNogrCAxlKLeY7HsoMRHJwKIckseMmra1KgmiUw9tp25lMo9u6w5+SZdSbkcz+NLff35z17qYF1rThr8lv9ezeEEDAVrYmuglHyGusCuMdgjaCaZFh</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";          // klucz publiczny autora (klucz-publiczny.txt)
     // lista zmian pokazywana po aktualizacji, do zmiany przy każdej wersji
     public static readonly string[] Changes = {
-        "Panel z aktywnym premium ma złoty pasek u góry i oznaczenie Premium" };
+        "Nowe czcionki: Orbitron, Chakra Petch, Russo One, Teko",
+        "Można wgrać własną czcionkę (.ttf/.otf), link do Google Fonts w panelu" };
     public const int ToastSeconds = 15;          // jak długo widać tę listę
     public const int UpdateMinutes = 60;         // co ile sprawdzać aktualizacje
     public static readonly int[] RefreshChoices = { 5, 15, 30, 60, 300 }; // sekundy; pierwsza to „na żywo”
@@ -134,7 +135,7 @@ static class Cfg
                 if (k == "wszystkie_ekrany") AllScreens = v != "0";
                 int face, every;
                 if (k == "odswiezanie" && int.TryParse(v, out every) && Array.IndexOf(RefreshChoices, every) >= 0) Refresh = every;
-                if (k == "czcionka" && int.TryParse(v, out face) && face >= 0 && face < Faces.Names.Length) Face = face;
+                if (k == "czcionka" && int.TryParse(v, out face) && face >= 0 && face <= Faces.Names.Length) Face = face;
                 if (k == "autostart_ustawiony") AutostartSet = v == "1";
                 if (k == "aktualizuj") AutoUpdate = v != "0";
                 if (k == "pomin_wersje") SkipVersion = v;
@@ -2360,6 +2361,7 @@ static class Glyphs
             g.DrawLine(p, 0, -6.5f, 0, -4); g.DrawLine(p, 0, 6.5f, 0, 4); g.DrawLine(p, -6.5f, 0, -4, 0); g.DrawLine(p, 6.5f, 0, 4, 0);
             g.FillEllipse(b, -1.2f, -1.2f, 2.4f, 2.4f);
         }
+        else if (n == "plus") { g.DrawLine(p, 0, -5, 0, 5); g.DrawLine(p, -5, 0, 5, 0); }
         else if (n == "star")
         {
             PointF[] pts = new PointF[10];
@@ -2519,7 +2521,11 @@ class PanelWindow : Form
         int n = id.Length > 1 && char.IsDigit(id[1]) ? id[1] - '0' : 0;
         if (c == 't') ShowTab(n);
         else if (c == 'r') { if (n < rows.Count && rows[n].Flip != null) rows[n].Flip(); }
-        else if (c == 'c') { Cfg.Face = n; Cfg.Save(); app.PanelAction("size"); }
+        else if (c == 'c')
+        {
+            if (n == Faces.Custom && (!Faces.HasCustom || Cfg.Face == Faces.Custom)) app.PickCustomFont();
+            else { Cfg.Face = n; Cfg.Save(); app.PanelAction("size"); }
+        }
         else if (c == 's') { Cfg.Size = n; Cfg.Save(); app.PanelAction("size"); }
         else if (id == "exit") { Close(); return; }
         else if (id == "low") { hot = focus = ""; WindowState = FormWindowState.Minimized; return; }
@@ -2745,20 +2751,32 @@ class PanelWindow : Form
             y += 62;
             using (Pen p = new Pen(look.Line, Math.Max(1, k))) g.DrawLine(p, left * k, y * k, right * k, y * k);
             T(g, "Czcionka", 15, false, look.Ink, R(left - 2, y + 8, 200, 24), Mid);
+            T(g, "Skąd wziąć czcionki?", 12.5f, false, hot == "!fonts" ? Look.Accent : look.Dim, R(right - 220, y + 9, 222, 22), MidRight);
+            Hit(g, R(right - 222, y + 6, 224, 24), "!fonts");
             float cw = (right - left - 10) / 3;
-            for (int i = 0; i < Faces.Names.Length; i++)
+            int faceN = Faces.Names.Length + 1; // + kafelek własnej czcionki
+            for (int i = 0; i < faceN; i++)
             {
-                RectangleF r = R(left + i % 3 * (cw + 5), y + 36 + i / 3 * 51, cw, 46);
-                bool on = Cfg.Face == i;
+                bool custom = i == Faces.Custom, empty = custom && !Faces.HasCustom;
+                RectangleF r = R(left + i % 3 * (cw + 5), y + 36 + i / 3 * 49, cw, 44);
+                bool on = Cfg.Face == i && !empty;
                 Fill(g, r, 7, on ? picked : hot == "c" + i ? look.Hover : l ? Color.FromArgb(242, 243, 245) : Color.FromArgb(30, 33, 39));
                 using (GraphicsPath p = Painter.Round(r, 7 * k)) using (Pen o = new Pen(on ? Look.Accent : look.Line, (on ? 1.5f : 1) * k)) g.DrawPath(o, p);
-                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit; // tak samo jak na pasku
-                Painter.Sample(g, i, k, look.Ink, new RectangleF(r.X, r.Y + 3 * k, r.Width, 24 * k));
-                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-                T(g, Faces.Names[i], 11, false, look.Dim, new RectangleF(r.X, r.Y + 26 * k, r.Width, 17 * k), MidCenter);
+                if (empty)
+                {
+                    Glyph(g, "plus", r.X / k + r.Width / (2 * k), r.Y / k + 16, look.Dim);
+                    T(g, "Wgraj własną", 11, false, look.Dim, new RectangleF(r.X, r.Y + 25 * k, r.Width, 16 * k), MidCenter);
+                }
+                else
+                {
+                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit; // tak samo jak na pasku
+                    Painter.Sample(g, i, k, look.Ink, new RectangleF(r.X, r.Y + 2 * k, r.Width, 23 * k));
+                    g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                    T(g, custom ? "Własna" : Faces.Names[i], 11, false, look.Dim, new RectangleF(r.X, r.Y + 25 * k, r.Width, 16 * k), MidCenter);
+                }
                 Hit(g, r, "c" + i);
             }
-            y += 144;
+            y += 190;
         }
         float h = Math.Min(62, (High - 14 - (tab == 3 || tab == 1 ? 56 : 0) - y) / Math.Max(1, rows.Count));
         for (int i = 0; i < rows.Count; i++, y += h)
@@ -3286,17 +3304,63 @@ class Card : Form
 // Czcionki do wyboru na pasku. Zerowa to systemowa, reszta jest wbudowana w program (licencja OFL, tylko znaki ASCII).
 static class Faces
 {
-    public static readonly string[] Names = { "Windows", "Inter", "Barlow", "Rajdhani", "Oxanium", "Nunito" };
-    static readonly float[] Digit = { .7f, .728f, .7f, .643f, .69f, .713f }; // wysokość cyfr, żeby wszystkie wyglądały na równe
+    public static readonly string[] Names = { "Windows", "Inter", "Barlow", "Rajdhani", "Orbitron", "Chakra Petch", "Russo One", "Teko" };
+    static readonly float[] Digit = { .7f, .728f, .7f, .643f, .72f, .7f, .7f, .631f }; // wysokość cyfr, żeby wszystkie wyglądały na równe
     static readonly Dictionary<string, FontFamily> loaded = new Dictionary<string, FontFamily>();
     static readonly List<PrivateFontCollection> keep = new List<PrivateFontCollection>(); // muszą żyć tak długo jak czcionki
+
+    public static int Custom { get { return Names.Length; } } // indeks własnej czcionki użytkownika
+    public static string CustomPath { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FiveMWidget", "czcionka.ttf"); } }
+    public static bool HasCustom { get { return File.Exists(CustomPath); } }
+    public static void ReloadCustom() { customFrom = null; } // po wgraniu nowego pliku
+    public static bool CustomOk() { return CustomFamily() != null; }
 
     // null: nie ma takiej czcionki albo się nie wczytała, wtedy rysujemy systemową
     public static Font Get(int face, float px, bool bold)
     {
-        if (face <= 0 || face >= Names.Length) return null;
-        FontFamily f = Family("f" + face + (bold ? "b" : "s") + ".ttf");
-        return f == null ? null : new Font(f, px * Digit[0] / Digit[face], FontStyle.Regular, GraphicsUnit.Pixel);
+        if (face <= 0) return null;
+        bool custom = face == Custom;
+        FontFamily f = custom ? CustomFamily() : face < Names.Length ? Family("f" + face + (bold ? "b" : "s") + ".ttf") : null;
+        if (f == null) return null;
+        float d = custom ? customDigit : Digit[face];
+        return new Font(f, px * Digit[0] / d, FontStyle.Regular, GraphicsUnit.Pixel);
+    }
+
+    static FontFamily customFam; static string customFrom; static float customDigit = .7f;
+    static FontFamily CustomFamily()
+    {
+        string path = CustomPath;
+        if (!File.Exists(path)) { customFam = null; customFrom = null; return null; }
+        string stamp = path + "|" + File.GetLastWriteTimeUtc(path).Ticks;
+        if (customFrom == stamp) return customFam;
+        customFrom = stamp; customFam = null;
+        try
+        {
+            byte[] b = File.ReadAllBytes(path);
+            IntPtr p = Marshal.AllocCoTaskMem(b.Length); // celowo bez zwalniania, GDI+ czyta stąd cały czas
+            Marshal.Copy(b, 0, p, b.Length);
+            PrivateFontCollection c = new PrivateFontCollection();
+            c.AddMemoryFont(p, b.Length);
+            keep.Add(c);
+            if (c.Families.Length > 0 && c.Families[0].IsStyleAvailable(FontStyle.Regular)) { customFam = c.Families[0]; customDigit = DigitRatio(customFam); }
+        }
+        catch (Exception e) { Cfg.Log(e); }
+        return customFam;
+    }
+    // wysokość cyfry względem rozmiaru, żeby własna czcionka pasowała wielkością do pozostałych
+    static float DigitRatio(FontFamily fam)
+    {
+        try
+        {
+            using (GraphicsPath gp = new GraphicsPath())
+            {
+                gp.AddString("8", fam, 0, 100, new PointF(0, 0), StringFormat.GenericTypographic);
+                RectangleF b = gp.GetBounds();
+                if (b.Height > 1) return b.Height / 100f;
+            }
+        }
+        catch (Exception e) { Cfg.Log(e); }
+        return .7f;
     }
     static FontFamily Family(string file)
     {
@@ -4439,6 +4503,24 @@ class App : ApplicationContext
         panel.Activate();
     }
     void RaiseStrips() { Post(delegate { foreach (Strip s in strips) s.Raise(); }); }
+    public void PickCustomFont()
+    {
+        try
+        {
+            using (OpenFileDialog d = new OpenFileDialog { Title = "Wybierz plik czcionki (.ttf lub .otf)", Filter = "Czcionki (*.ttf;*.otf)|*.ttf;*.otf" })
+            {
+                if (Faces.HasCustom) d.InitialDirectory = Path.GetDirectoryName(Faces.CustomPath);
+                if (d.ShowDialog() != DialogResult.OK) return;
+                string dst = Faces.CustomPath;
+                Directory.CreateDirectory(Path.GetDirectoryName(dst));
+                File.Copy(d.FileName, dst, true);
+                Faces.ReloadCustom();
+                if (!Faces.CustomOk()) { try { File.Delete(dst); } catch (Exception ex) { Cfg.Log(ex); } Faces.ReloadCustom(); Notice.Show(new Look(LightTaskbar()), "Nie udało się", "Tego pliku nie udało się wczytać jako czcionki. Spróbuj z innym plikiem .ttf lub .otf.", "OK", null, true); return; }
+                Cfg.Face = Faces.Custom; Cfg.Save(); PanelAction("size");
+            }
+        }
+        catch (Exception e) { Cfg.Log(e); Notice.Show(new Look(LightTaskbar()), "Nie udało się", "Nie udało się wczytać tej czcionki: " + e.Message, "OK", null, true); }
+    }
     void OpenPremium()
     {
         if (PremiumWindow.Show(new Look(LightTaskbar()))) { if (panel != null) panel.Invalidate(); }
@@ -4490,6 +4572,7 @@ class App : ApplicationContext
         else if (what == "position") { Cfg.Offset = Cfg.Offset2 = 0; Cfg.Save(); Sync(); }
         else if (what == "update") CheckUpdate(true);
         else if (what == "premium") OpenPremium();
+        else if (what == "fonts") { try { using (Process.Start(new ProcessStartInfo("https://fonts.google.com/?categories=Display") { UseShellExecute = true })) { } } catch (Exception e) { Cfg.Log(e); } }
         else if (what == "close") { ClosePanel(); SaveUsage(); ExitThread(); }
     }
     // Kliknięcie widgetu: karta zostaje na ekranie, drugie kliknięcie ją zamyka. Przy okazji odświeżamy dane.
