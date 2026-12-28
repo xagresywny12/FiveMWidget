@@ -21,8 +21,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
-[assembly: System.Reflection.AssemblyVersion("1.2.5.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.2.5.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.6.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.2.6.0")]
 [assembly: System.Reflection.AssemblyTitle("FiveM Widget")]
 [assembly: System.Reflection.AssemblyProduct("FiveM Widget")]
 
@@ -58,7 +58,7 @@ static class Cfg
     public const string UpdateKey = "<RSAKeyValue><Modulus>3fjCA9fBmMNjMJx/t4Ru/Ix4d5D/4rCWVKEwbdnn5H+UhsDLApmOeEBbZpHOyv+zNA084St/h9ARvddhMmNfDTcLucocvvxppaH/0Uxqlo/L27Atg268TQ7EjI9/WYLmX6VctxUUFXCDgysouIQ67CpayV0LbmXfgDSI7U+1edSFxQ5RggyNjb9GFJLhJRGzJSONEcA8+c+jyO8eYCXvMHTl0SoqfjpvZ9RmLGSTCee/VatJ/M7vP3kKBoe58Q3THhttulsf/gnkO9MTKsxL7Y8u2tOAq2oLFIfflCSVvsHVYzwOdd3IIcKODArKPqqDB0dPtBEtF56rPlwafhA7EyXt266QalZK66fKX6Hj4RBcHJ9nxb8w1aBcYsJbp40MRyuA1FgPcHBibTgNogrCAxlKLeY7HsoMRHJwKIckseMmra1KgmiUw9tp25lMo9u6w5+SZdSbkcz+NLff35z17qYF1rThr8lv9ezeEEDAVrYmuglHyGusCuMdgjaCaZFh</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";          // klucz publiczny autora (klucz-publiczny.txt)
     // lista zmian pokazywana po aktualizacji, do zmiany przy każdej wersji
     public static readonly string[] Changes = {
-        "Program ma własną ikonę z logo" };
+        "Panel to teraz zwykłe okno: nie zasłania innych i można go zminimalizować" };
     public const int ToastSeconds = 15;          // jak długo widać tę listę
     public const int UpdateMinutes = 60;         // co ile sprawdzać aktualizacje
     public static readonly int[] RefreshChoices = { 5, 15, 30, 60, 300 }; // sekundy; pierwsza to „na żywo”
@@ -2213,6 +2213,7 @@ static class Glyphs
             g.DrawLine(p, 0, -6.5f, 0, -4); g.DrawLine(p, 0, 6.5f, 0, 4); g.DrawLine(p, -6.5f, 0, -4, 0); g.DrawLine(p, 6.5f, 0, 4, 0);
             g.FillEllipse(b, -1.2f, -1.2f, 2.4f, 2.4f);
         }
+        else if (n == "minimize") g.DrawLine(p, -4.2f, 0, 4.2f, 0);
         else if (n == "close") { g.DrawLine(p, -4.2f, -4.2f, 4.2f, 4.2f); g.DrawLine(p, 4.2f, -4.2f, -4.2f, 4.2f); }
         else Painter.Icon(g, n, p, b); // ikona urządzenia
     }
@@ -2311,7 +2312,6 @@ class PanelWindow : Form
         if (open >= 0) tab = open;
         Text = "FiveMWidget";
         AppIcon.Set(this);
-        TopMost = true;                         // jak pozostałe okna; inaczej pasek potrafi przykryć widget
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
         DoubleBuffered = true; KeyPreview = true;
@@ -2351,6 +2351,7 @@ class PanelWindow : Form
         else if (c == 'c') { Cfg.Face = n; Cfg.Save(); app.PanelAction("size"); }
         else if (c == 's') { Cfg.Size = n; Cfg.Save(); app.PanelAction("size"); }
         else if (id == "exit") { Close(); return; }
+        else if (id == "low") { hot = focus = ""; WindowState = FormWindowState.Minimized; return; }
         else if (c == 'e') app.SetRefresh(n);
         else if (c == 'f') (n == 0 ? server : label).Box.Focus();
         else { app.PanelAction(id.Substring(1)); return; } // "!join" i podobne; okno mogło się przy tym zamknąć
@@ -2405,6 +2406,9 @@ class PanelWindow : Form
         long p = m.LParam.ToInt64();
         if (At(PointToClient(new Point((short)(p & 0xFFFF), (short)((p >> 16) & 0xFFFF)))) == "") m.Result = new IntPtr(2); // przeciąganie okna za tło
     }
+
+    // Zwykłe okno: da się je przykryć innymi, zminimalizować i przełączać kliknięciem na pasku zadań.
+    protected override CreateParams CreateParams { get { CreateParams c = base.CreateParams; c.Style |= 0x20000 | 0x80000; return c; } } // MINIMIZEBOX | SYSMENU
 
     // ---- rysowanie ----
     Font F(float px, bool bold) { return new Font(bold ? "Segoe UI Semibold" : "Segoe UI", px * k, FontStyle.Regular, GraphicsUnit.Pixel); }
@@ -2486,6 +2490,9 @@ class PanelWindow : Form
         RectangleF x = R(Wide - 46, 10, 34, 34);
         if (hot == "exit") Fill(g, x, 6, look.Hover);
         Glyph(g, "close", Wide - 29, 27, look.Ink);
+        RectangleF low = R(Wide - 82, 10, 34, 34);
+        if (hot == "low") Fill(g, low, 6, look.Hover);
+        Glyph(g, "minimize", Wide - 65, 27, look.Ink);
 
         // prawa strona
         using (Pen p = new Pen(look.Line, Math.Max(1, k)))
@@ -2573,6 +2580,7 @@ class PanelWindow : Form
         }
         if (tab == 1) Button(g, "Przywróć położenie", "!position", left, y + 12, false);
         if (tab == 3 && Updater.Ready) Button(g, "Sprawdź aktualizację", "!update", left, y + 12, false);
+        Hit(g, low, "low");
         Hit(g, x, "exit");
     }
     void Row(Graphics g, float x, float right, float y, float h, string name, string note, bool strong)
@@ -3467,7 +3475,11 @@ class Strip : Form
         if (r != last || l != light || dpi != k) { last = r; light = l; k = dpi; Render(); }
         // okno przestawiamy tylko, gdy pasek faktycznie na nie wszedł
         Native.PT mid = new Native.PT { X = r.X + r.Width / 2, Y = r.Y + r.Height / 2 };
-        if (Native.GetAncestor(Native.WindowFromPoint(mid), 2) != Handle) Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10); // na wierzch, bez fokusu
+        if (Native.GetAncestor(Native.WindowFromPoint(mid), 2) != Handle) Raise();
+    }
+    public void Raise() // na wierzch, bez fokusu
+    {
+        if (ready && !hidden && !IsDisposed) Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x1 | 0x2 | 0x10);
     }
 
     // Widget jest częścią paska: gdy paska nie widać (gra, film, autoukrywanie), jego też nie.
@@ -3825,7 +3837,7 @@ class App : ApplicationContext
     readonly int startedAt = Environment.TickCount;
     bool checking;
     // nie przerywamy gry, otwartego panelu, pytania ani oglądanej karty
-    bool Busy { get { return !Visible || Native.FullScreenApp() || asking || panel != null || card != null || scanning != 0; } }
+    bool Busy { get { return !Visible || Native.FullScreenApp() || asking || (panel != null && panel.WindowState != FormWindowState.Minimized) || card != null || scanning != 0; } }
     DateTime later = DateTime.MinValue;       // po „Później” samoczynna aktualizacja czeka dobę
     void CheckUpdate(bool byHand)
     {
@@ -3981,13 +3993,21 @@ class App : ApplicationContext
         if (panel == null)
         {
             panel = new PanelWindow(this, new Look(LightTaskbar()), k, Screen.FromRectangle(at).WorkingArea, tab);
-            panel.FormClosed += delegate { PanelWindow p = panel; panel = null; if (p != null) ui.BeginInvoke((MethodInvoker)p.Dispose); };
+            // przy przełączaniu okien pasek zadań potrafi wejść na widget, więc od razu go podnosimy
+            panel.Activated += delegate { RaiseStrips(); };
+            panel.Deactivate += delegate { RaiseStrips(); };
+            panel.FormClosed += delegate { RaiseStrips(); PanelWindow p = panel; panel = null; if (p != null) ui.BeginInvoke((MethodInvoker)p.Dispose); };
             panel.Show();
         }
-        else if (tab >= 0) panel.ShowTab(tab);
+        else
+        {
+            if (tab >= 0) panel.ShowTab(tab);
+            if (panel.WindowState == FormWindowState.Minimized) panel.WindowState = FormWindowState.Normal;
+        }
         Native.SetForegroundWindow(panel.Handle);
         panel.Activate();
     }
+    void RaiseStrips() { Post(delegate { foreach (Strip s in strips) s.Raise(); }); }
     void ClosePanel() { if (panel != null) panel.Close(); }
 
     public string PanelStatus()
