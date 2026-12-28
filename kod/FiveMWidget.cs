@@ -21,8 +21,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
-[assembly: System.Reflection.AssemblyVersion("1.5.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.5.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.5.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.5.1.0")]
 [assembly: System.Reflection.AssemblyTitle("FiveM Widget")]
 [assembly: System.Reflection.AssemblyProduct("FiveM Widget")]
 
@@ -58,8 +58,8 @@ static class Cfg
     public const string UpdateKey = "<RSAKeyValue><Modulus>3fjCA9fBmMNjMJx/t4Ru/Ix4d5D/4rCWVKEwbdnn5H+UhsDLApmOeEBbZpHOyv+zNA084St/h9ARvddhMmNfDTcLucocvvxppaH/0Uxqlo/L27Atg268TQ7EjI9/WYLmX6VctxUUFXCDgysouIQ67CpayV0LbmXfgDSI7U+1edSFxQ5RggyNjb9GFJLhJRGzJSONEcA8+c+jyO8eYCXvMHTl0SoqfjpvZ9RmLGSTCee/VatJ/M7vP3kKBoe58Q3THhttulsf/gnkO9MTKsxL7Y8u2tOAq2oLFIfflCSVvsHVYzwOdd3IIcKODArKPqqDB0dPtBEtF56rPlwafhA7EyXt266QalZK66fKX6Hj4RBcHJ9nxb8w1aBcYsJbp40MRyuA1FgPcHBibTgNogrCAxlKLeY7HsoMRHJwKIckseMmra1KgmiUw9tp25lMo9u6w5+SZdSbkcz+NLff35z17qYF1rThr8lv9ezeEEDAVrYmuglHyGusCuMdgjaCaZFh</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";          // klucz publiczny autora (klucz-publiczny.txt)
     // lista zmian pokazywana po aktualizacji, do zmiany przy każdej wersji
     public static readonly string[] Changes = {
-        "Szybsze odświeżanie (Na żywo, 15 s, 30 s) jest teraz w wersji premium",
-        "Kod premium wpiszesz w panelu, w zakładce System" };
+"Czytelniejszy pasek premium przy wyborze odświeżania",
+        "Kody premium wpisują się teraz w całości" };
     public const int ToastSeconds = 15;          // jak długo widać tę listę
     public const int UpdateMinutes = 60;         // co ile sprawdzać aktualizacje
     public static readonly int[] RefreshChoices = { 5, 15, 30, 60, 300 }; // sekundy; pierwsza to „na żywo”
@@ -1325,7 +1325,7 @@ static class Premium
     public static string Make(RSACryptoServiceProvider rsa, string machine, string expiry)
     {
         byte[] sig = rsa.SignData(Message(machine.Trim().ToUpperInvariant(), expiry), "SHA256");
-        return Convert.ToBase64String(Encoding.UTF8.GetBytes(expiry + "\n" + Convert.ToBase64String(sig)));
+        return expiry + "|" + Convert.ToBase64String(sig);
     }
 
     // Sprawdza kod na TYM komputerze. until = data ważności (MinValue gdy na zawsze).
@@ -1335,11 +1335,11 @@ static class Premium
         if (string.IsNullOrEmpty(code) || Cfg.UpdateKey == "") return false;
         try
         {
-            string raw = Encoding.UTF8.GetString(Convert.FromBase64String(code.Trim()));
-            int nl = raw.IndexOf('\n');
-            if (nl < 0) return false;
-            string expiry = raw.Substring(0, nl);
-            byte[] sig = Convert.FromBase64String(raw.Substring(nl + 1));
+            string raw = code.Trim();
+            int bar = raw.IndexOf('|');
+            if (bar < 0) return false;
+            string expiry = raw.Substring(0, bar);
+            byte[] sig = Convert.FromBase64String(raw.Substring(bar + 1));
             using (RSACryptoServiceProvider rsa = new RSACryptoServiceProvider())
             {
                 rsa.PersistKeyInCsp = false;
@@ -2698,13 +2698,20 @@ class PanelWindow : Form
                 RectangleF q = R(ex + 3, 452, ws[i], 38);
                 bool on = now == i, may = app.PaceAllowed(i), locked = app.PaceLocked(i);
                 T(g, Paces[i], 13, on, Motion.Mix(may ? look.Ink : Color.FromArgb(110, look.Dim), Color.FromArgb(8, 32, 30), Near(pace, i)), q, MidCenter);
-                if (locked) { Glyph(g, "lock", q.X / k + 10, q.Y / k + 19, look.Dim); Hit(g, q, "!premium"); }
+                if (locked) Hit(g, q, "!premium"); // zablokowane są przygaszone; wyjaśnienie jest w pasku niżej
                 else if (may) Hit(g, q, "e" + i);
             }
             if (app.PaceLocked(0))
             {
-                T(g, "Szybsze odświeżanie jest w wersji premium.", 12, false, look.Dim, R(left - 2, 500, 320, 20), Mid);
-                Button(g, "Aktywuj premium", "!premium", right - W(g, "Aktywuj premium", 14, true) - 34, 496, false);
+                RectangleF pb = R(left - 2, 500, right - left + 2, 34);
+                Fill(g, pb, 8, l ? Color.FromArgb(236, 238, 241) : Color.FromArgb(46, 50, 60));
+                Glyph(g, "lock", left + 16, 517, look.Dim);
+                T(g, "Szybsze odświeżanie dostępne w wersji premium", 12.5f, false, look.Dim, R(left + 32, 500, 360, 34), Mid);
+                string act = "Aktywuj";
+                float aw = W(g, act, 13, true);
+                RectangleF ar = R(right - aw - 26, 500, aw + 24, 34);
+                T(g, act, 13, true, hot == "!premium" ? Color.FromArgb(58, 218, 190) : Look.Accent, ar, MidCenter);
+                Hit(g, ar, "!premium");
             }
         }
         y = 190;
@@ -3010,7 +3017,7 @@ class PremiumWindow : Form
         TopMost = true; DoubleBuffered = true;
         BackColor = look.Back;
         ClientSize = new Size(S(440), S(286));
-        code = new Field(look, k, "", 400);
+        code = new Field(look, k, "", 1000);
         code.SetBounds(S(20), S(196), S(400), S(40));
         Controls.Add(code);
         FlatButton copy = new FlatButton(look, k, "Kopiuj numer", false);
