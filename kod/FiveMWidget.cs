@@ -21,8 +21,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
-[assembly: System.Reflection.AssemblyVersion("1.5.2.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.5.2.0")]
+[assembly: System.Reflection.AssemblyVersion("1.5.3.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.5.3.0")]
 [assembly: System.Reflection.AssemblyTitle("FiveM Widget")]
 [assembly: System.Reflection.AssemblyProduct("FiveM Widget")]
 
@@ -58,7 +58,7 @@ static class Cfg
     public const string UpdateKey = "<RSAKeyValue><Modulus>3fjCA9fBmMNjMJx/t4Ru/Ix4d5D/4rCWVKEwbdnn5H+UhsDLApmOeEBbZpHOyv+zNA084St/h9ARvddhMmNfDTcLucocvvxppaH/0Uxqlo/L27Atg268TQ7EjI9/WYLmX6VctxUUFXCDgysouIQ67CpayV0LbmXfgDSI7U+1edSFxQ5RggyNjb9GFJLhJRGzJSONEcA8+c+jyO8eYCXvMHTl0SoqfjpvZ9RmLGSTCee/VatJ/M7vP3kKBoe58Q3THhttulsf/gnkO9MTKsxL7Y8u2tOAq2oLFIfflCSVvsHVYzwOdd3IIcKODArKPqqDB0dPtBEtF56rPlwafhA7EyXt266QalZK66fKX6Hj4RBcHJ9nxb8w1aBcYsJbp40MRyuA1FgPcHBibTgNogrCAxlKLeY7HsoMRHJwKIckseMmra1KgmiUw9tp25lMo9u6w5+SZdSbkcz+NLff35z17qYF1rThr8lv9ezeEEDAVrYmuglHyGusCuMdgjaCaZFh</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";          // klucz publiczny autora (klucz-publiczny.txt)
     // lista zmian pokazywana po aktualizacji, do zmiany przy każdej wersji
     public static readonly string[] Changes = {
-        "Okno premium to zwykłe okno, nie zasłania już innych" };
+        "Panel z aktywnym premium ma złoty pasek u góry i oznaczenie Premium" };
     public const int ToastSeconds = 15;          // jak długo widać tę listę
     public const int UpdateMinutes = 60;         // co ile sprawdzać aktualizacje
     public static readonly int[] RefreshChoices = { 5, 15, 30, 60, 300 }; // sekundy; pierwsza to „na żywo”
@@ -2360,6 +2360,12 @@ static class Glyphs
             g.DrawLine(p, 0, -6.5f, 0, -4); g.DrawLine(p, 0, 6.5f, 0, 4); g.DrawLine(p, -6.5f, 0, -4, 0); g.DrawLine(p, 6.5f, 0, 4, 0);
             g.FillEllipse(b, -1.2f, -1.2f, 2.4f, 2.4f);
         }
+        else if (n == "star")
+        {
+            PointF[] pts = new PointF[10];
+            for (int si = 0; si < 10; si++) { double a = -Math.PI / 2 + si * Math.PI / 5; float rr = si % 2 == 0 ? 6f : 2.6f; pts[si] = new PointF((float)(Math.Cos(a) * rr), (float)(Math.Sin(a) * rr)); }
+            g.FillPolygon(b, pts);
+        }
         else if (n == "lock")
         {
             using (GraphicsPath q = Painter.Round(new RectangleF(-4.5f, -1.2f, 9, 7.5f), 1.4f)) g.DrawPath(p, q);
@@ -2659,6 +2665,13 @@ class PanelWindow : Form
         RectangleF low = R(Wide - 82, 10, 34, 34);
         if (hot == "low") Fill(g, low, 6, look.Hover);
         Glyph(g, "minimize", Wide - 65, 27, look.Ink);
+        if (app.IsPremium)
+        {
+            Color gold = Color.FromArgb(224, 178, 85);
+            float pw = W(g, "Premium", 12.5f, true);
+            T(g, "Premium", 12.5f, true, gold, R(Wide - 90 - pw, 10, pw + 4, 34), Mid);
+            Glyph(g, "star", Wide - 90 - pw - 11, 27, gold);
+        }
 
         // prawa strona
         using (Pen p = new Pen(look.Line, Math.Max(1, k)))
@@ -2667,6 +2680,7 @@ class PanelWindow : Form
             g.DrawLine(p, Nav * k, Head * k, Width, Head * k);
             if (!framed) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
         }
+        if (app.IsPremium) using (Brush gb = new SolidBrush(Color.FromArgb(224, 178, 85))) g.FillRectangle(gb, 0, 0, Width, 3 * k);
         float left = Nav + Pad, right = Wide - Pad, y = Head + 18;
         T(g, Tabs[tab], 20, true, look.Ink, R(left - 3, y - 4, 300, 32), Mid);
         rows = app.PanelRows(tab);
