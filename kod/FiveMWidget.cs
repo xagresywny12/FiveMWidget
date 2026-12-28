@@ -21,8 +21,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
-[assembly: System.Reflection.AssemblyVersion("1.4.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.4.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.5.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.5.0.0")]
 [assembly: System.Reflection.AssemblyTitle("FiveM Widget")]
 [assembly: System.Reflection.AssemblyProduct("FiveM Widget")]
 
@@ -58,9 +58,8 @@ static class Cfg
     public const string UpdateKey = "<RSAKeyValue><Modulus>3fjCA9fBmMNjMJx/t4Ru/Ix4d5D/4rCWVKEwbdnn5H+UhsDLApmOeEBbZpHOyv+zNA084St/h9ARvddhMmNfDTcLucocvvxppaH/0Uxqlo/L27Atg268TQ7EjI9/WYLmX6VctxUUFXCDgysouIQ67CpayV0LbmXfgDSI7U+1edSFxQ5RggyNjb9GFJLhJRGzJSONEcA8+c+jyO8eYCXvMHTl0SoqfjpvZ9RmLGSTCee/VatJ/M7vP3kKBoe58Q3THhttulsf/gnkO9MTKsxL7Y8u2tOAq2oLFIfflCSVvsHVYzwOdd3IIcKODArKPqqDB0dPtBEtF56rPlwafhA7EyXt266QalZK66fKX6Hj4RBcHJ9nxb8w1aBcYsJbp40MRyuA1FgPcHBibTgNogrCAxlKLeY7HsoMRHJwKIckseMmra1KgmiUw9tp25lMo9u6w5+SZdSbkcz+NLff35z17qYF1rThr8lv9ezeEEDAVrYmuglHyGusCuMdgjaCaZFh</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";          // klucz publiczny autora (klucz-publiczny.txt)
     // lista zmian pokazywana po aktualizacji, do zmiany przy każdej wersji
     public static readonly string[] Changes = {
-        "Animacje: liczba graczy przewija się i miga na zielono albo czerwono",
-        "Płynne powiadomienia i przełączniki w panelu",
-        "Wyłącznik: panel, zakładka System" };
+        "Szybsze odświeżanie (Na żywo, 15 s, 30 s) jest teraz w wersji premium",
+        "Kod premium wpiszesz w panelu, w zakładce System" };
     public const int ToastSeconds = 15;          // jak długo widać tę listę
     public const int UpdateMinutes = 60;         // co ile sprawdzać aktualizacje
     public static readonly int[] RefreshChoices = { 5, 15, 30, 60, 300 }; // sekundy; pierwsza to „na żywo”
@@ -91,6 +90,7 @@ static class Cfg
     public static string Name = "NightSide";     // własna nazwa; pusta = nazwa z serwera
     public static bool ShowBatteries = true;
     public static List<string> HiddenBatteries = new List<string>();
+    public static string PremiumCode = "";       // kod premium (podpisany kluczem autora), odblokowuje szybkie odświeżanie
     public static bool WarnLow = true;           // powiadomienie o słabej baterii
     public static readonly int[] WarnAt = { 20, 10 }; // procenty, od największego
     public static Dictionary<string, int> Warned = new Dictionary<string, int>(); // o jakim progu już powiadomiliśmy
@@ -123,6 +123,7 @@ static class Cfg
                 if (k == "ukryte_baterie") HiddenBatteries = new List<string>(v.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries));
                 if (k == "ostatni_poziom") level = v;
                 if (k == "animacje") Animate = v != "0";
+                if (k == "premium") PremiumCode = v;
                 if (k == "slaba_bateria") WarnLow = v != "0";
                 if (k == "powiadomiono")
                     foreach (string one in v.Split('|'))
@@ -153,7 +154,7 @@ static class Cfg
             Directory.CreateDirectory(Dir);
             List<string> warned = new List<string>();
             foreach (KeyValuePair<string, int> w in Warned) warned.Add(w.Key + ":" + w.Value);
-            File.WriteAllLines(Path.Combine(Dir, "ustawienia.txt"), new[] { "animacje=" + (Animate ? 1 : 0), "slaba_bateria=" + (WarnLow ? 1 : 0), "powiadomiono=" + string.Join("|", warned.ToArray()), "serwer=" + Server, "nazwa=" + Name, "baterie=" + (ShowBatteries ? 1 : 0), "ukryte_baterie=" + string.Join("|", HiddenBatteries.ToArray()), "ostatni_poziom=" + level, "rozmiar=" + Size, "wszystkie_ekrany=" + (AllScreens ? 1 : 0), "odswiezanie=" + Refresh, "czcionka=" + Face, "autostart_ustawiony=" + (AutostartSet ? 1 : 0), "aktualizuj=" + (AutoUpdate ? 1 : 0), "pomin_wersje=" + SkipVersion, "odswiezaj_w_grze=" + (InGame ? 1 : 0), "przesuniecie2=" + Offset2, "przesuniecie=" + Offset });
+            File.WriteAllLines(Path.Combine(Dir, "ustawienia.txt"), new[] { "premium=" + PremiumCode, "animacje=" + (Animate ? 1 : 0), "slaba_bateria=" + (WarnLow ? 1 : 0), "powiadomiono=" + string.Join("|", warned.ToArray()), "serwer=" + Server, "nazwa=" + Name, "baterie=" + (ShowBatteries ? 1 : 0), "ukryte_baterie=" + string.Join("|", HiddenBatteries.ToArray()), "ostatni_poziom=" + level, "rozmiar=" + Size, "wszystkie_ekrany=" + (AllScreens ? 1 : 0), "odswiezanie=" + Refresh, "czcionka=" + Face, "autostart_ustawiony=" + (AutostartSet ? 1 : 0), "aktualizuj=" + (AutoUpdate ? 1 : 0), "pomin_wersje=" + SkipVersion, "odswiezaj_w_grze=" + (InGame ? 1 : 0), "przesuniecie2=" + Offset2, "przesuniecie=" + Offset });
         }
         catch (Exception e) { Log(e); }
     }
@@ -1297,6 +1298,90 @@ static class Licence
     public const string BatteryHub = "MIT License\n\nCopyright (c) 2026 Battery Hub contributors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.";
 }
 
+// Premium: szybkie odświeżanie odblokowuje kod podpisany kluczem autora i związany z numerem komputera.
+// Kodu nie da się podrobić bez klucza prywatnego, a każdy działa tylko na jednym komputerze.
+static class Premium
+{
+    static string id;
+    public static string MachineId // krótki, stały numer tego komputera, np. 9F3A-1C77-20BE
+    {
+        get
+        {
+            if (id != null) return id;
+            string seed = "";
+            try { using (RegistryKey k = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64).OpenSubKey(@"SOFTWARE\Microsoft\Cryptography")) if (k != null) seed = k.GetValue("MachineGuid") as string ?? ""; }
+            catch (Exception e) { Cfg.Log(e); }
+            if (seed == "") seed = Environment.MachineName;
+            using (SHA256Managed h = new SHA256Managed())
+            {
+                string x = BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes("FiveMWidget\n" + seed))).Replace("-", "").Substring(0, 12);
+                return id = x.Substring(0, 4) + "-" + x.Substring(4, 4) + "-" + x.Substring(8, 4);
+            }
+        }
+    }
+    static byte[] Message(string machine, string expiry) { return Encoding.ASCII.GetBytes("FiveMWidget-premium\n" + machine + "\n" + expiry); }
+
+    // Dla autora: tworzy kod dla podanego numeru komputera. expiry: "0" = na zawsze albo data RRRR-MM-DD.
+    public static string Make(RSACryptoServiceProvider rsa, string machine, string expiry)
+    {
+        byte[] sig = rsa.SignData(Message(machine.Trim().ToUpperInvariant(), expiry), "SHA256");
+        return Convert.ToBase64String(Encoding.UTF8.GetBytes(expiry + "\n" + Convert.ToBase64String(sig)));
+    }
+
+    // Sprawdza kod na TYM komputerze. until = data ważności (MinValue gdy na zawsze).
+    public static bool Check(string code, out DateTime until, out bool forever)
+    {
+        until = DateTime.MinValue; forever = false;
+        if (string.IsNullOrEmpty(code) || Cfg.UpdateKey == "") return false;
+        try
+        {
+            string raw = Encoding.UTF8.GetString(Convert.FromBase64String(code.Trim()));
+            int nl = raw.IndexOf('\n');
+            if (nl < 0) return false;
+            string expiry = raw.Substring(0, nl);
+            byte[] sig = Convert.FromBase64String(raw.Substring(nl + 1));
+            using (RSACryptoServiceProvider rsa = new RSACryptoServiceProvider())
+            {
+                rsa.PersistKeyInCsp = false;
+                rsa.FromXmlString(Cfg.UpdateKey);
+                if (!rsa.VerifyData(Message(MachineId, expiry), "SHA256", sig)) return false;
+            }
+            if (expiry == "0") { forever = true; return true; }
+            if (!DateTime.TryParseExact(expiry, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out until)) return false;
+            return DateTime.Now.Date <= until;
+        }
+        catch (FormatException) { return false; }
+        catch (CryptographicException) { return false; }
+    }
+
+    static string lastCode; static DateTime lastDay; static bool active, forever; static DateTime until;
+    static void Fresh()
+    {
+        if (lastCode == Cfg.PremiumCode && lastDay == DateTime.Now.Date) return; // sprawdzamy raz dziennie, nie co klatkę
+        lastCode = Cfg.PremiumCode; lastDay = DateTime.Now.Date;
+        active = Check(Cfg.PremiumCode, out until, out forever);
+    }
+    public static bool Active { get { Fresh(); return active; } }
+    public static string Status
+    {
+        get
+        {
+            Fresh();
+            if (!active) return Cfg.PremiumCode == "" ? "Nieaktywne" : "Kod nieważny lub z innego komputera";
+            return forever ? "Aktywne na zawsze" : "Aktywne do " + until.ToString("d");
+        }
+    }
+    // Zapisuje wklejony kod, jeśli jest ważny na tym komputerze.
+    public static bool Activate(string code)
+    {
+        DateTime u; bool f;
+        if (!Check(code, out u, out f)) return false;
+        Cfg.PremiumCode = code.Trim(); Cfg.Save();
+        lastCode = null;
+        return true;
+    }
+}
+
 enum Got { Nothing, Ok, Off }              // nie ta ramka / odczytane / urządzenie wyłączone
 enum Via { Report, Feature, FeatureThenReport }
 
@@ -2276,6 +2361,12 @@ static class Glyphs
             g.DrawLine(p, 0, -6.5f, 0, -4); g.DrawLine(p, 0, 6.5f, 0, 4); g.DrawLine(p, -6.5f, 0, -4, 0); g.DrawLine(p, 6.5f, 0, 4, 0);
             g.FillEllipse(b, -1.2f, -1.2f, 2.4f, 2.4f);
         }
+        else if (n == "lock")
+        {
+            using (GraphicsPath q = Painter.Round(new RectangleF(-4.5f, -1.2f, 9, 7.5f), 1.4f)) g.DrawPath(p, q);
+            g.DrawArc(p, -3, -6.5f, 6, 7.5f, 180, 180);
+            g.FillEllipse(b, -1, 1.2f, 2, 2);
+        }
         else if (n == "minimize") g.DrawLine(p, -4.2f, 0, 4.2f, 0);
         else if (n == "close") { g.DrawLine(p, -4.2f, -4.2f, 4.2f, 4.2f); g.DrawLine(p, 4.2f, -4.2f, -4.2f, 4.2f); }
         else Painter.Icon(g, n, p, b); // ikona urządzenia
@@ -2349,7 +2440,7 @@ class FlatButton : Button
 }
 
 // Przełącznik albo wiersz w panelu.
-class PanelRow { public string Icon = "", Name = "", Note = ""; public bool On; public MethodInvoker Flip; }
+class PanelRow { public string Icon = "", Name = "", Note = "", Act = "", ActLabel = ""; public bool On; public MethodInvoker Flip; }
 
 // Okno zarządzania: zakładki po lewej, u góry prawdziwy podgląd widgetu. Rysujemy je sami, zwykłe są tylko pola tekstowe.
 class PanelWindow : Form
@@ -2605,9 +2696,15 @@ class PanelWindow : Form
             for (int i = 0; i < Paces.Length; ex += ws[i++])
             {
                 RectangleF q = R(ex + 3, 452, ws[i], 38);
-                bool on = now == i, may = app.PaceAllowed(i);
+                bool on = now == i, may = app.PaceAllowed(i), locked = app.PaceLocked(i);
                 T(g, Paces[i], 13, on, Motion.Mix(may ? look.Ink : Color.FromArgb(110, look.Dim), Color.FromArgb(8, 32, 30), Near(pace, i)), q, MidCenter);
-                if (may) Hit(g, q, "e" + i);
+                if (locked) { Glyph(g, "lock", q.X / k + 10, q.Y / k + 19, look.Dim); Hit(g, q, "!premium"); }
+                else if (may) Hit(g, q, "e" + i);
+            }
+            if (app.PaceLocked(0))
+            {
+                T(g, "Szybsze odświeżanie jest w wersji premium.", 12, false, look.Dim, R(left - 2, 500, 320, 20), Mid);
+                Button(g, "Aktywuj premium", "!premium", right - W(g, "Aktywuj premium", 14, true) - 34, 496, false);
             }
         }
         y = 190;
@@ -2651,6 +2748,16 @@ class PanelWindow : Form
             if (r.Icon != "") { Glyph(g, r.Icon, left + 10, y + h / 2, look.Ink); tx += 32; }
             Row(g, tx, r.Flip == null ? right : right - 60, y, h, r.Name, r.Note, r.Flip != null || i > 0);
             if (i > 0 || tab == 1) using (Pen p = new Pen(look.Line, Math.Max(1, k))) g.DrawLine(p, left * k, y * k, right * k, y * k);
+            if (r.Act != "")
+            {
+                float bw = W(g, r.ActLabel, 13, true) + 28;
+                RectangleF ab = R(right - bw, y + h / 2 - 17, bw, 34);
+                Fill(g, ab, 8, hot == "!" + r.Act ? look.Hover : look.Back);
+                using (GraphicsPath p = Painter.Round(ab, 8 * k)) using (Pen o = new Pen(look.Line, k)) g.DrawPath(o, p);
+                T(g, r.ActLabel, 13, true, look.Ink, ab, MidCenter);
+                Hit(g, ab, "!" + r.Act);
+                continue;
+            }
             if (r.Flip == null) continue;
             RectangleF t = R(right - 42, y + h / 2 - 11, 42, 22);
             float v = Slide(tab + r.Name, r.On ? 1 : 0), d = 14 * k;
@@ -2758,6 +2865,58 @@ class Notice : Form
     }
 }
 
+// Proste okno z jednym polem tekstowym (narzędzia autora).
+class PromptWindow : Form
+{
+    readonly Look look = new Look(false); readonly float k; readonly string title, text; readonly Field box;
+    public static string Ask(string title, string text, string hint)
+    {
+        using (PromptWindow w = new PromptWindow(title, text, hint)) return w.ShowDialog() == DialogResult.OK ? w.box.Box.Text.Trim() : null;
+    }
+    PromptWindow(string head, string body, string hint)
+    {
+        title = head; text = body;
+        k = Native.Scale(Native.FindWindow("Shell_TrayWnd", null));
+        AppIcon.Set(this);
+        Text = "FiveM Widget";
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.CenterScreen;
+        TopMost = true; DoubleBuffered = true;
+        BackColor = look.Back;
+        ClientSize = new Size(S(420), S(188));
+        box = new Field(look, k, "", 200);
+        box.Box.Text = hint; box.Box.ForeColor = look.Dim;
+        bool touched = false;
+        box.Box.GotFocus += delegate { if (!touched) { touched = true; box.Box.Text = ""; box.Box.ForeColor = look.Ink; } };
+        box.SetBounds(S(20), S(104), S(380), S(40));
+        Controls.Add(box);
+        FlatButton ok = new FlatButton(look, k, "Dalej", true) { DialogResult = DialogResult.OK }, no = new FlatButton(look, k, "Anuluj", false) { DialogResult = DialogResult.Cancel };
+        ok.SetBounds(S(420 - 20 - 110), ClientSize.Height - S(50), S(110), S(36));
+        no.SetBounds(S(420 - 20 - 110 - 98), ClientSize.Height - S(50), S(88), S(36));
+        Controls.Add(ok); Controls.Add(no);
+        AcceptButton = ok; CancelButton = no;
+    }
+    int S(float v) { return (int)Math.Round(v * k); }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Native.RoundCorners(Handle, look.Line); }
+    protected override void OnShown(EventArgs e) { base.OnShown(e); Activate(); box.Box.Focus(); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        Painter.PutLogo(g, S(41), S(34), S(40), false);
+        using (Pen p = new Pen(look.Line)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        using (Font f = new Font("Segoe UI Semibold", 16 * k, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (Brush b = new SolidBrush(look.Ink)) g.DrawString(title, f, b, 74 * k, 23 * k, StringFormat.GenericTypographic);
+        using (Font f = new Font("Segoe UI", 13 * k, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (Brush b = new SolidBrush(look.Ink)) g.DrawString(text, f, b, new RectangleF(S(18), S(66), S(384), S(40)));
+    }
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        if (m.Msg == 0x84 && m.Result.ToInt64() == 1) m.Result = new IntPtr(2);
+    }
+}
+
 // Pytanie o hasło do klucza autora; przy ustawianiu dwa pola.
 class PasswordWindow : Form
 {
@@ -2822,6 +2981,71 @@ class PasswordWindow : Form
             g.DrawString(text, f, b, new RectangleF(S(18), S(68), S(384), top - S(70)));
             if (set) using (Brush d = new SolidBrush(look.Dim)) g.DrawString("Powtórz hasło", f, d, S(18), top + S(42));
         }
+    }
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        if (m.Msg == 0x84 && m.Result.ToInt64() == 1) m.Result = new IntPtr(2);
+    }
+}
+
+// Okno aktywacji premium: pokazuje numer tego komputera (do wysłania autorowi) i pole na kod.
+class PremiumWindow : Form
+{
+    readonly Look look = new Look(false); readonly float k;
+    readonly Field code;
+    string note = "Wyślij ten numer autorowi, a otrzymany kod wklej poniżej."; bool bad;
+
+    public static bool Show(Look ignore)
+    {
+        using (PremiumWindow w = new PremiumWindow()) return w.ShowDialog() == DialogResult.OK;
+    }
+    PremiumWindow()
+    {
+        k = Native.Scale(Native.FindWindow("Shell_TrayWnd", null));
+        AppIcon.Set(this);
+        Text = "FiveM Widget";
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.CenterScreen;
+        TopMost = true; DoubleBuffered = true;
+        BackColor = look.Back;
+        ClientSize = new Size(S(440), S(286));
+        code = new Field(look, k, "", 400);
+        code.SetBounds(S(20), S(196), S(400), S(40));
+        Controls.Add(code);
+        FlatButton copy = new FlatButton(look, k, "Kopiuj numer", false);
+        copy.SetBounds(S(20), S(150), S(150), S(34));
+        copy.Click += delegate { try { Clipboard.SetText(Premium.MachineId); } catch (Exception e) { Cfg.Log(e); } };
+        FlatButton ok = new FlatButton(look, k, "Aktywuj", true), no = new FlatButton(look, k, "Zamknij", false) { DialogResult = DialogResult.Cancel };
+        ok.SetBounds(S(440 - 20 - 120), ClientSize.Height - S(50), S(120), S(36));
+        no.SetBounds(S(440 - 20 - 120 - 108), ClientSize.Height - S(50), S(96), S(36));
+        ok.Click += delegate
+        {
+            if (App.Current != null && App.Current.ActivatePremium(code.Box.Text)) { DialogResult = DialogResult.OK; return; }
+            note = "Ten kod jest nieważny albo wystawiony na inny komputer."; bad = true; Invalidate();
+        };
+        Controls.Add(copy); Controls.Add(ok); Controls.Add(no);
+        AcceptButton = ok; CancelButton = no;
+    }
+    int S(float v) { return (int)Math.Round(v * k); }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Native.RoundCorners(Handle, look.Line); }
+    protected override void OnShown(EventArgs e) { base.OnShown(e); Activate(); code.Box.Focus(); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        Painter.PutLogo(g, S(41), S(34), S(40), false);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        using (Pen p = new Pen(look.Line)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+        using (Font f = new Font("Segoe UI Semibold", 16 * k, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (Brush b = new SolidBrush(look.Ink)) g.DrawString("Premium", f, b, 74 * k, 23 * k, StringFormat.GenericTypographic);
+        using (Font f = new Font("Segoe UI", 13 * k, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (Brush b = new SolidBrush(bad ? Color.FromArgb(255, 138, 138) : look.Ink))
+            g.DrawString(note, f, b, new RectangleF(S(18), S(68), S(404), S(44)));
+        using (Font f = new Font("Segoe UI", 12 * k, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (Brush d = new SolidBrush(look.Dim)) g.DrawString("Numer tego komputera", f, d, S(176), S(120));
+        using (Font f = new Font("Segoe UI Semibold", 17 * k, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (Brush b = new SolidBrush(look.Ink)) g.DrawString(Premium.MachineId, f, b, S(176) - S(2), S(138));
     }
     protected override void WndProc(ref Message m)
     {
@@ -3843,9 +4067,10 @@ static class Updater
     static string OpenKeyFile { get { return Path.Combine(Path.GetDirectoryName(KeyFile), "KLUCZ PRYWATNY - nie wysylaj nikomu.xml"); } } // dawny plik bez hasła
     public static bool AuthorTools(string[] args)
     {
-        bool key = Array.IndexOf(args, "--klucz") >= 0, sign = Array.IndexOf(args, "--podpisz") >= 0;
-        if (!key && !sign) return false;
+        bool key = Array.IndexOf(args, "--klucz") >= 0, sign = Array.IndexOf(args, "--podpisz") >= 0, prem = Array.IndexOf(args, "--premium") >= 0;
+        if (!key && !sign && !prem) return false;
         Native.DpiAware();
+        if (prem) { MakePremium(); return true; }
         try
         {
             using (RSACryptoServiceProvider rsa = new RSACryptoServiceProvider(3072))
@@ -3882,9 +4107,36 @@ static class Updater
         catch (Exception e) { Say("Nie udało się", e.Message); }
         return true;
     }
-    static bool Unlock(RSACryptoServiceProvider rsa)
+    // Dla autora: wystawienie kodu premium dla numeru komputera podanego przez znajomego.
+    static void MakePremium()
     {
-        string data = File.ReadAllText(KeyFile), note = "Podaj hasło do klucza, żeby podpisać wersję " + Current + ".";
+        try
+        {
+            string machine = PromptWindow.Ask("Kod premium", "Wklej numer komputera, który przysłał Ci znajomy.", "9F3A-1C77-20BE");
+            if (machine == null) return;
+            string days = PromptWindow.Ask("Na jak długo", "Ile dni ma działać? Wpisz 0, żeby kod był na zawsze.", "30");
+            if (days == null) return;
+            int d;
+            if (!int.TryParse(days.Trim(), out d) || d < 0) { Say("Nie udało się", "Podaj liczbę dni (0 = na zawsze)."); return; }
+            using (RSACryptoServiceProvider rsa = new RSACryptoServiceProvider(3072))
+            {
+                rsa.PersistKeyInCsp = false;
+                if (!File.Exists(KeyFile)) throw new InvalidOperationException("Nie ma klucza. Najpierw uruchom klucz.bat.");
+                if (!Unlock(rsa, "Podaj hasło do klucza, żeby wystawić kod premium.")) return;
+                string expiry = d == 0 ? "0" : DateTime.Now.Date.AddDays(d).ToString("yyyy-MM-dd");
+                string code = Premium.Make(rsa, machine, expiry);
+                string f = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "kod-premium.txt");
+                File.WriteAllText(f, "Numer komputera: " + machine.Trim().ToUpperInvariant() + "\nWazny: " + (d == 0 ? "na zawsze" : "do " + expiry) + "\n\n" + code + "\n");
+                try { Clipboard.SetText(code); } catch (Exception e) { Cfg.Log(e); }
+                Say("Kod premium gotowy", "Kod jest w schowku i w pliku kod-premium.txt obok programu.\n\nWyślij go osobie o numerze " + machine.Trim().ToUpperInvariant() + ".");
+            }
+        }
+        catch (Exception e) { Say("Nie udało się", e.Message); }
+    }
+    static bool Unlock(RSACryptoServiceProvider rsa) { return Unlock(rsa, "Podaj hasło do klucza, żeby podpisać wersję " + Current + "."); }
+    static bool Unlock(RSACryptoServiceProvider rsa, string note)
+    {
+        string data = File.ReadAllText(KeyFile);
         for (; ; )
         {
             string pass = PasswordWindow.Ask("Hasło do klucza", note, false);
@@ -3923,6 +4175,7 @@ class App : ApplicationContext
     readonly Control ui = new Control();        // do powrotu na wątek okien
     readonly List<Strip> strips = new List<Strip>();
     public View View = new View();
+    public static App Current;
 
     public App()
     {
@@ -4130,6 +4383,7 @@ class App : ApplicationContext
 
     void Changed()
     {
+        Current = this;
         View v = MakeView(Cfg.Server, st, Shown());
         bool same = v.Sign() == View.Sign();
         StartRoll(View, v);
@@ -4165,6 +4419,10 @@ class App : ApplicationContext
         panel.Activate();
     }
     void RaiseStrips() { Post(delegate { foreach (Strip s in strips) s.Raise(); }); }
+    void OpenPremium()
+    {
+        if (PremiumWindow.Show(new Look(LightTaskbar()))) { if (panel != null) panel.Invalidate(); }
+    }
     void ClosePanel() { if (panel != null) panel.Close(); }
 
     public string PanelStatus()
@@ -4199,6 +4457,7 @@ class App : ApplicationContext
             if (Updater.Ready) r.Add(new PanelRow { Name = "Aktualizuj automatycznie", Note = "Nowe wersje instalują się same", On = Cfg.AutoUpdate, Flip = delegate { Cfg.AutoUpdate = !Cfg.AutoUpdate; Cfg.Save(); if (Cfg.AutoUpdate) CheckUpdate(false); } });
             r.Add(new PanelRow { Name = "Odświeżaj też w grze", Note = "Po wyjściu z gry liczby są od razu aktualne", On = Cfg.InGame, Flip = delegate { Cfg.InGame = !Cfg.InGame; Cfg.Save(); } });
             r.Add(new PanelRow { Name = "Animacje", Note = Motion.Allowed ? "Krótkie, tylko przy zmianach" : "Wyłączone w ustawieniach Windowsa", On = Cfg.Animate, Flip = delegate { Cfg.Animate = !Cfg.Animate; Cfg.Save(); } });
+            r.Add(new PanelRow { Icon = "lock", Name = "Premium", Note = PremiumStatus, Act = "premium", ActLabel = IsPremium ? "Zmień kod" : "Mam kod" });
         }
         return r;
     }
@@ -4210,6 +4469,7 @@ class App : ApplicationContext
         else if (what == "size") Changed();
         else if (what == "position") { Cfg.Offset = Cfg.Offset2 = 0; Cfg.Save(); Sync(); }
         else if (what == "update") CheckUpdate(true);
+        else if (what == "premium") OpenPremium();
         else if (what == "close") { ClosePanel(); SaveUsage(); ExitThread(); }
     }
     // Kliknięcie widgetu: karta zostaje na ekranie, drugie kliknięcie ją zamyka. Przy okazji odświeżamy dane.
@@ -4244,7 +4504,15 @@ class App : ApplicationContext
     }
 
     // ---- jak często pytać o graczy ----
-    int RefreshNow { get { return Cfg.Server.Contains(":") ? Cfg.Refresh : Math.Max(Cfg.Refresh, Cfg.CodeSeconds); } }
+    int RefreshNow
+    {
+        get
+        {
+            int r = Cfg.Server.Contains(":") ? Cfg.Refresh : Math.Max(Cfg.Refresh, Cfg.CodeSeconds);
+            if (r < 60 && !Premium.Active) r = 60; // szybkie odświeżanie tylko dla premium
+            return r;
+        }
+    }
     void SetPace()
     {
         int every = RefreshNow;
@@ -4253,7 +4521,18 @@ class App : ApplicationContext
         if (poll.Interval != every * 1000) poll.Interval = every * 1000;
     }
     public int PaceIndex { get { return Array.IndexOf(Cfg.RefreshChoices, RefreshNow); } }
-    public bool PaceAllowed(int i) { return Cfg.Server.Contains(":") || Cfg.RefreshChoices[i] >= Cfg.CodeSeconds; }
+    public bool PaceAllowed(int i)
+    {
+        int sec = Cfg.RefreshChoices[i];
+        if (sec < Cfg.CodeSeconds && !Cfg.Server.Contains(":")) return false; // kod cfx: lista się spóźnia
+        if (sec < 60 && !Premium.Active) return false;                        // szybkie = premium
+        return true;
+    }
+    public bool PaceLocked(int i) { return Cfg.RefreshChoices[i] < 60 && Cfg.Server.Contains(":") && !Premium.Active; } // zablokowane, ale do odblokowania kodem
+    public bool IsPremium { get { return Premium.Active; } }
+    public string PremiumStatus { get { return Premium.Status; } }
+    public string MachineId { get { return Premium.MachineId; } }
+    public bool ActivatePremium(string code) { if (!Premium.Activate(code)) return false; SetPace(); Poll(); return true; }
     public string PaceNote()
     {
         if (Cfg.Server != "" && !Cfg.Server.Contains(":")) return "Kod cfx.re: od 1 min";
