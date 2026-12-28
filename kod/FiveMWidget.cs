@@ -21,8 +21,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
-[assembly: System.Reflection.AssemblyVersion("1.2.4.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.2.4.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.5.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.2.5.0")]
 [assembly: System.Reflection.AssemblyTitle("FiveM Widget")]
 [assembly: System.Reflection.AssemblyProduct("FiveM Widget")]
 
@@ -58,7 +58,7 @@ static class Cfg
     public const string UpdateKey = "<RSAKeyValue><Modulus>3fjCA9fBmMNjMJx/t4Ru/Ix4d5D/4rCWVKEwbdnn5H+UhsDLApmOeEBbZpHOyv+zNA084St/h9ARvddhMmNfDTcLucocvvxppaH/0Uxqlo/L27Atg268TQ7EjI9/WYLmX6VctxUUFXCDgysouIQ67CpayV0LbmXfgDSI7U+1edSFxQ5RggyNjb9GFJLhJRGzJSONEcA8+c+jyO8eYCXvMHTl0SoqfjpvZ9RmLGSTCee/VatJ/M7vP3kKBoe58Q3THhttulsf/gnkO9MTKsxL7Y8u2tOAq2oLFIfflCSVvsHVYzwOdd3IIcKODArKPqqDB0dPtBEtF56rPlwafhA7EyXt266QalZK66fKX6Hj4RBcHJ9nxb8w1aBcYsJbp40MRyuA1FgPcHBibTgNogrCAxlKLeY7HsoMRHJwKIckseMmra1KgmiUw9tp25lMo9u6w5+SZdSbkcz+NLff35z17qYF1rThr8lv9ezeEEDAVrYmuglHyGusCuMdgjaCaZFh</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";          // klucz publiczny autora (klucz-publiczny.txt)
     // lista zmian pokazywana po aktualizacji, do zmiany przy każdej wersji
     public static readonly string[] Changes = {
-        "Odświeżanie „Na żywo” zostaje włączone na stałe, bez limitu godziny" };
+        "Program ma własną ikonę z logo" };
     public const int ToastSeconds = 15;          // jak długo widać tę listę
     public const int UpdateMinutes = 60;         // co ile sprawdzać aktualizacje
     public static readonly int[] RefreshChoices = { 5, 15, 30, 60, 300 }; // sekundy; pierwsza to „na żywo”
@@ -2310,6 +2310,7 @@ class PanelWindow : Form
         k = Math.Min(scale, Math.Min(screen.Width / (Wide + 20f), screen.Height / (High + 20f)));
         if (open >= 0) tab = open;
         Text = "FiveMWidget";
+        AppIcon.Set(this);
         TopMost = true;                         // jak pozostałe okna; inaczej pasek potrafi przykryć widget
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
@@ -2582,6 +2583,21 @@ class PanelWindow : Form
     }
 }
 
+// Ikona okien na pasku zadań i w Alt+Tab. Ikonę samego pliku .exe wstawia kompilator (/win32icon).
+static class AppIcon
+{
+    static Icon icon;
+    public static void Set(Form f)
+    {
+        try
+        {
+            if (icon == null) using (Stream s = typeof(AppIcon).Assembly.GetManifestResourceStream("okna.ico")) icon = new Icon(s, 48, 48);
+            f.Icon = icon;
+        }
+        catch (Exception e) { Cfg.Log(e); } // bez ikony okno i tak ma działać
+    }
+}
+
 // Komunikat albo pytanie w stylu widgetu. Zwraca true po kliknięciu głównego przycisku.
 class Notice : Form
 {
@@ -2598,6 +2614,7 @@ class Notice : Form
     public Notice(Look l, float scale, string head, string body, string yes, string no, bool error)
     {
         look = l; k = scale; title = head; text = body; bad = error;
+        AppIcon.Set(this);
         Text = "FiveM Widget";
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterScreen;
@@ -2662,6 +2679,7 @@ class PasswordWindow : Form
     {
         title = head; text = body; set = twice;
         k = Native.Scale(Native.FindWindow("Shell_TrayWnd", null));
+        AppIcon.Set(this);
         Text = "FiveM Widget";
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterScreen;
