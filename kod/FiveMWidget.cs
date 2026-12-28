@@ -21,8 +21,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
-[assembly: System.Reflection.AssemblyVersion("1.2.6.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.2.6.0")]
+[assembly: System.Reflection.AssemblyVersion("1.3.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.3.0.0")]
 [assembly: System.Reflection.AssemblyTitle("FiveM Widget")]
 [assembly: System.Reflection.AssemblyProduct("FiveM Widget")]
 
@@ -58,7 +58,8 @@ static class Cfg
     public const string UpdateKey = "<RSAKeyValue><Modulus>3fjCA9fBmMNjMJx/t4Ru/Ix4d5D/4rCWVKEwbdnn5H+UhsDLApmOeEBbZpHOyv+zNA084St/h9ARvddhMmNfDTcLucocvvxppaH/0Uxqlo/L27Atg268TQ7EjI9/WYLmX6VctxUUFXCDgysouIQ67CpayV0LbmXfgDSI7U+1edSFxQ5RggyNjb9GFJLhJRGzJSONEcA8+c+jyO8eYCXvMHTl0SoqfjpvZ9RmLGSTCee/VatJ/M7vP3kKBoe58Q3THhttulsf/gnkO9MTKsxL7Y8u2tOAq2oLFIfflCSVvsHVYzwOdd3IIcKODArKPqqDB0dPtBEtF56rPlwafhA7EyXt266QalZK66fKX6Hj4RBcHJ9nxb8w1aBcYsJbp40MRyuA1FgPcHBibTgNogrCAxlKLeY7HsoMRHJwKIckseMmra1KgmiUw9tp25lMo9u6w5+SZdSbkcz+NLff35z17qYF1rThr8lv9ezeEEDAVrYmuglHyGusCuMdgjaCaZFh</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";          // klucz publiczny autora (klucz-publiczny.txt)
     // lista zmian pokazywana po aktualizacji, do zmiany przy każdej wersji
     public static readonly string[] Changes = {
-        "Panel to teraz zwykłe okno: nie zasłania innych i można go zminimalizować" };
+        "Powiadomienie, gdy bateria spadnie do 20% i 10%",
+        "Można je wyłączyć w panelu, w zakładce Baterie" };
     public const int ToastSeconds = 15;          // jak długo widać tę listę
     public const int UpdateMinutes = 60;         // co ile sprawdzać aktualizacje
     public static readonly int[] RefreshChoices = { 5, 15, 30, 60, 300 }; // sekundy; pierwsza to „na żywo”
@@ -89,6 +90,9 @@ static class Cfg
     public static string Name = "NightSide";     // własna nazwa; pusta = nazwa z serwera
     public static bool ShowBatteries = true;
     public static List<string> HiddenBatteries = new List<string>();
+    public static bool WarnLow = true;           // powiadomienie o słabej baterii
+    public static readonly int[] WarnAt = { 20, 10 }; // procenty, od największego
+    public static Dictionary<string, int> Warned = new Dictionary<string, int>(); // o jakim progu już powiadomiliśmy
     public static int Size = 0;                  // 0 mały, 1 średni, 2 duży
     public static bool AllScreens = true;
     public static int Face = 0;                  // czcionka na pasku, numer z Faces.Names
@@ -116,6 +120,13 @@ static class Cfg
                 if (k == "baterie") ShowBatteries = v != "0";
                 if (k == "ukryte_baterie") HiddenBatteries = new List<string>(v.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries));
                 if (k == "ostatni_poziom") level = v;
+                if (k == "slaba_bateria") WarnLow = v != "0";
+                if (k == "powiadomiono")
+                    foreach (string one in v.Split('|'))
+                    {
+                        int c = one.LastIndexOf(':'), p;
+                        if (c > 0 && int.TryParse(one.Substring(c + 1), out p)) Warned[one.Substring(0, c)] = p;
+                    }
                 if (k == "rozmiar") { int.TryParse(v, out Size); Size = Math.Max(0, Math.Min(2, Size)); }
                 if (k == "wszystkie_ekrany") AllScreens = v != "0";
                 int face, every;
@@ -137,7 +148,9 @@ static class Cfg
         try
         {
             Directory.CreateDirectory(Dir);
-            File.WriteAllLines(Path.Combine(Dir, "ustawienia.txt"), new[] { "serwer=" + Server, "nazwa=" + Name, "baterie=" + (ShowBatteries ? 1 : 0), "ukryte_baterie=" + string.Join("|", HiddenBatteries.ToArray()), "ostatni_poziom=" + level, "rozmiar=" + Size, "wszystkie_ekrany=" + (AllScreens ? 1 : 0), "odswiezanie=" + Refresh, "czcionka=" + Face, "autostart_ustawiony=" + (AutostartSet ? 1 : 0), "aktualizuj=" + (AutoUpdate ? 1 : 0), "pomin_wersje=" + SkipVersion, "odswiezaj_w_grze=" + (InGame ? 1 : 0), "przesuniecie2=" + Offset2, "przesuniecie=" + Offset });
+            List<string> warned = new List<string>();
+            foreach (KeyValuePair<string, int> w in Warned) warned.Add(w.Key + ":" + w.Value);
+            File.WriteAllLines(Path.Combine(Dir, "ustawienia.txt"), new[] { "slaba_bateria=" + (WarnLow ? 1 : 0), "powiadomiono=" + string.Join("|", warned.ToArray()), "serwer=" + Server, "nazwa=" + Name, "baterie=" + (ShowBatteries ? 1 : 0), "ukryte_baterie=" + string.Join("|", HiddenBatteries.ToArray()), "ostatni_poziom=" + level, "rozmiar=" + Size, "wszystkie_ekrany=" + (AllScreens ? 1 : 0), "odswiezanie=" + Refresh, "czcionka=" + Face, "autostart_ustawiony=" + (AutostartSet ? 1 : 0), "aktualizuj=" + (AutoUpdate ? 1 : 0), "pomin_wersje=" + SkipVersion, "odswiezaj_w_grze=" + (InGame ? 1 : 0), "przesuniecie2=" + Offset2, "przesuniecie=" + Offset });
         }
         catch (Exception e) { Log(e); }
     }
@@ -4023,6 +4036,7 @@ class App : ApplicationContext
         if (tab == 2)
         {
             r.Add(new PanelRow { Name = "Pokazuj baterie", Note = "Wszystkie naraz", On = Cfg.ShowBatteries, Flip = delegate { Cfg.ShowBatteries = !Cfg.ShowBatteries; Cfg.Save(); Changed(); ScanBatteries(); } });
+            if (Cfg.ShowBatteries) r.Add(new PanelRow { Name = "Powiadamiaj o słabej baterii", Note = "Przy " + Cfg.WarnAt[0] + "% i " + Cfg.WarnAt[1] + "%, nie zasłania gry", On = Cfg.WarnLow, Flip = delegate { Cfg.WarnLow = !Cfg.WarnLow; Cfg.Save(); WarnLow(); } });
             if (bats.Count == 0) r.Add(new PanelRow { Name = "Nie wykryto urządzeń", Note = "Uśpione pojawią się po poruszeniu" });
             if (Cfg.ShowBatteries)
                 foreach (Battery b in bats)
@@ -4268,9 +4282,41 @@ class App : ApplicationContext
                 save = false;
                 foreach (Battery b in r) save |= history.Note(b, DateTime.Now);
                 if (save) Cfg.SaveHistory(history);
+                WarnLow();
                 Changed();
             });
         });
+    }
+
+    // Jedno powiadomienie na próg. Po naładowaniu progi liczą się od nowa.
+    Toast lowToast;
+    void WarnLow()
+    {
+        // okienko wyskakuje na głównym ekranie; gdy jest tam gra (także w oknie bez ramek), powiemy po powrocie
+        if (!Cfg.WarnLow || Native.FullScreenApp() || !strips.Exists(delegate(Strip x) { return x.Main && !x.Hidden; })) return;
+        List<string> tell = new List<string>();
+        bool save = false;
+        foreach (Battery b in bats)
+        {
+            string key = Key(b);
+            int before;
+            bool known = Cfg.Warned.TryGetValue(key, out before);
+            if (b.Percent < 0 || Cfg.HiddenBatteries.Contains(key)) continue;
+            if (b.Charging || b.Percent > Cfg.WarnAt[0] + 5) { if (known) save |= Cfg.Warned.Remove(key); continue; } // +5: skaczący odczyt nie powtarza powiadomienia
+            if ((DateTime.Now - b.Seen).TotalMinutes > 6) continue; // stary odczyt uśpionego urządzenia
+            int level = 0;
+            foreach (int p in Cfg.WarnAt) if (b.Percent <= p) level = p;
+            if (level == 0 || (known && before <= level)) continue;
+            Cfg.Warned[key] = level;
+            save = true;
+            string time = usage.HoursLeft(b) < 0 ? "" : usage.Text(b, DateTime.Now);
+            tell.Add(b.Name + ": " + b.Label + (time == "" ? "" : ", " + time));
+        }
+        if (save) Cfg.Save();
+        if (tell.Count == 0) return;
+        if (lowToast != null && !lowToast.IsDisposed) lowToast.Close();
+        lowToast = new Toast(new Look(LightTaskbar()), Native.Scale(Native.FindWindow("Shell_TrayWnd", null)), "Słaba bateria", tell.ToArray());
+        lowToast.Show();
     }
 
     // ---- akcje ----
