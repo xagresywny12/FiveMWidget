@@ -21,8 +21,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
-[assembly: System.Reflection.AssemblyVersion("1.3.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.3.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.4.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.4.0.0")]
 [assembly: System.Reflection.AssemblyTitle("FiveM Widget")]
 [assembly: System.Reflection.AssemblyProduct("FiveM Widget")]
 
@@ -58,8 +58,9 @@ static class Cfg
     public const string UpdateKey = "<RSAKeyValue><Modulus>3fjCA9fBmMNjMJx/t4Ru/Ix4d5D/4rCWVKEwbdnn5H+UhsDLApmOeEBbZpHOyv+zNA084St/h9ARvddhMmNfDTcLucocvvxppaH/0Uxqlo/L27Atg268TQ7EjI9/WYLmX6VctxUUFXCDgysouIQ67CpayV0LbmXfgDSI7U+1edSFxQ5RggyNjb9GFJLhJRGzJSONEcA8+c+jyO8eYCXvMHTl0SoqfjpvZ9RmLGSTCee/VatJ/M7vP3kKBoe58Q3THhttulsf/gnkO9MTKsxL7Y8u2tOAq2oLFIfflCSVvsHVYzwOdd3IIcKODArKPqqDB0dPtBEtF56rPlwafhA7EyXt266QalZK66fKX6Hj4RBcHJ9nxb8w1aBcYsJbp40MRyuA1FgPcHBibTgNogrCAxlKLeY7HsoMRHJwKIckseMmra1KgmiUw9tp25lMo9u6w5+SZdSbkcz+NLff35z17qYF1rThr8lv9ezeEEDAVrYmuglHyGusCuMdgjaCaZFh</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";          // klucz publiczny autora (klucz-publiczny.txt)
     // lista zmian pokazywana po aktualizacji, do zmiany przy każdej wersji
     public static readonly string[] Changes = {
-        "Powiadomienie, gdy bateria spadnie do 20% i 10%",
-        "Można je wyłączyć w panelu, w zakładce Baterie" };
+        "Animacje: liczba graczy przewija się i miga na zielono albo czerwono",
+        "Płynne powiadomienia i przełączniki w panelu",
+        "Wyłącznik: panel, zakładka System" };
     public const int ToastSeconds = 15;          // jak długo widać tę listę
     public const int UpdateMinutes = 60;         // co ile sprawdzać aktualizacje
     public static readonly int[] RefreshChoices = { 5, 15, 30, 60, 300 }; // sekundy; pierwsza to „na żywo”
@@ -93,6 +94,7 @@ static class Cfg
     public static bool WarnLow = true;           // powiadomienie o słabej baterii
     public static readonly int[] WarnAt = { 20, 10 }; // procenty, od największego
     public static Dictionary<string, int> Warned = new Dictionary<string, int>(); // o jakim progu już powiadomiliśmy
+    public static bool Animate = true;           // krótkie animacje przy zmianach
     public static int Size = 0;                  // 0 mały, 1 średni, 2 duży
     public static bool AllScreens = true;
     public static int Face = 0;                  // czcionka na pasku, numer z Faces.Names
@@ -120,6 +122,7 @@ static class Cfg
                 if (k == "baterie") ShowBatteries = v != "0";
                 if (k == "ukryte_baterie") HiddenBatteries = new List<string>(v.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries));
                 if (k == "ostatni_poziom") level = v;
+                if (k == "animacje") Animate = v != "0";
                 if (k == "slaba_bateria") WarnLow = v != "0";
                 if (k == "powiadomiono")
                     foreach (string one in v.Split('|'))
@@ -150,7 +153,7 @@ static class Cfg
             Directory.CreateDirectory(Dir);
             List<string> warned = new List<string>();
             foreach (KeyValuePair<string, int> w in Warned) warned.Add(w.Key + ":" + w.Value);
-            File.WriteAllLines(Path.Combine(Dir, "ustawienia.txt"), new[] { "slaba_bateria=" + (WarnLow ? 1 : 0), "powiadomiono=" + string.Join("|", warned.ToArray()), "serwer=" + Server, "nazwa=" + Name, "baterie=" + (ShowBatteries ? 1 : 0), "ukryte_baterie=" + string.Join("|", HiddenBatteries.ToArray()), "ostatni_poziom=" + level, "rozmiar=" + Size, "wszystkie_ekrany=" + (AllScreens ? 1 : 0), "odswiezanie=" + Refresh, "czcionka=" + Face, "autostart_ustawiony=" + (AutostartSet ? 1 : 0), "aktualizuj=" + (AutoUpdate ? 1 : 0), "pomin_wersje=" + SkipVersion, "odswiezaj_w_grze=" + (InGame ? 1 : 0), "przesuniecie2=" + Offset2, "przesuniecie=" + Offset });
+            File.WriteAllLines(Path.Combine(Dir, "ustawienia.txt"), new[] { "animacje=" + (Animate ? 1 : 0), "slaba_bateria=" + (WarnLow ? 1 : 0), "powiadomiono=" + string.Join("|", warned.ToArray()), "serwer=" + Server, "nazwa=" + Name, "baterie=" + (ShowBatteries ? 1 : 0), "ukryte_baterie=" + string.Join("|", HiddenBatteries.ToArray()), "ostatni_poziom=" + level, "rozmiar=" + Size, "wszystkie_ekrany=" + (AllScreens ? 1 : 0), "odswiezanie=" + Refresh, "czcionka=" + Face, "autostart_ustawiony=" + (AutostartSet ? 1 : 0), "aktualizuj=" + (AutoUpdate ? 1 : 0), "pomin_wersje=" + SkipVersion, "odswiezaj_w_grze=" + (InGame ? 1 : 0), "przesuniecie2=" + Offset2, "przesuniecie=" + Offset });
         }
         catch (Exception e) { Log(e); }
     }
@@ -2145,8 +2148,55 @@ static class Hid
     }
 }
 
+// Animacje: krótkie, tylko przy zmianie. Gdy nic się nie dzieje, żaden zegar nie chodzi.
+static class Motion
+{
+    public const int Frame = 15, RollMs = 380, FlashMs = 1100, SlideMs = 170, ToastMs = 240;
+    public static bool Allowed { get { return Native.AnimationsOn() && !SystemInformation.TerminalServerSession; } } // ustawienie Windowsa ma pierwszeństwo
+    public static bool On { get { return Cfg.Animate && Allowed; } }
+    public static float Part(int start, int ms) { return Math.Max(0, Math.Min(1, (Environment.TickCount - start) / (float)ms)); }
+    public static float Ease(float t) { return 1 - (1 - t) * (1 - t) * (1 - t); } // szybki start, miękkie zatrzymanie
+    public static Color Mix(Color a, Color b, float t)
+    {
+        t = Math.Max(0, Math.Min(1, t));
+        return Color.FromArgb((int)(a.A + (b.A - a.A) * t), (int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+    }
+}
+// Zmiana liczby graczy: cyfry się przewijają, a liczba na chwilę zmienia kolor.
+class Roll
+{
+    public string Old; public bool Up;
+    public readonly int Start = Environment.TickCount;
+    public bool Rolling { get { return Motion.Part(Start, Motion.RollMs) < 1; } }
+    public bool Alive { get { return Motion.Part(Start, Motion.FlashMs) < 1; } }
+}
+// Wartość, która płynnie dojeżdża do celu (przełączniki i podświetlenia w panelu).
+class Glide
+{
+    float from, to; int start; bool moving;
+    public Glide(float v) { from = to = v; }
+    public bool Moving { get { return moving; } }
+    public float To(float target)
+    {
+        if (target != to)
+        {
+            from = Now(); to = target;
+            if (Motion.On) { start = Environment.TickCount; moving = true; } else from = target;
+        }
+        return Now();
+    }
+    float Now()
+    {
+        if (!moving) return to;
+        float t = Motion.Part(start, Motion.SlideMs);
+        if (t >= 1) { moving = false; return to; }
+        return from + (to - from) * Motion.Ease(t);
+    }
+}
+
 class View
 {
+    public Roll Roll;
     public string Big = "", Small = "", Bottom = "";
     public float Fill;             // zapełnienie serwera 0..1, dla karty
     public bool Off, Wait, Full;
@@ -2317,6 +2367,17 @@ class PanelWindow : Form
     List<PanelRow> rows = new List<PanelRow>();
     string hot = "", focus = "", error = "";    // focus: element wybrany klawiaturą
     bool framed;
+    readonly Dictionary<string, Glide> glides = new Dictionary<string, Glide>();
+    readonly System.Windows.Forms.Timer motion = new System.Windows.Forms.Timer { Interval = Motion.Frame };
+    float Slide(string id, float target)
+    {
+        Glide a;
+        if (!glides.TryGetValue(id, out a)) glides[id] = a = new Glide(target); // pierwsze rysowanie od razu na miejscu
+        return a.To(target);
+    }
+    static float Near(float at, int i) { return Math.Max(0, 1 - Math.Abs(at - i)); }
+    public void PreviewChanged() { Invalidate(Rectangle.Round(R(Nav + Pad, 52, Wide - Nav - 2 * Pad, 62))); }
+    protected override void Dispose(bool d) { if (d) motion.Dispose(); base.Dispose(d); }
 
     public PanelWindow(App a, Look l, float scale, Rectangle screen, int open)
     {
@@ -2339,6 +2400,7 @@ class PanelWindow : Form
         server.Box.GotFocus += delegate { focus = "f0"; Invalidate(); };
         label.Box.GotFocus += delegate { focus = "f1"; Invalidate(); };
         Controls.Add(server); Controls.Add(label);
+        motion.Tick += delegate { if (WindowState == FormWindowState.Minimized) motion.Stop(); else Invalidate(); };
         ShowTab(tab);
     }
     int S(float v) { return (int)Math.Round(v * k); }
@@ -2469,10 +2531,11 @@ class PanelWindow : Form
         using (Brush b = new SolidBrush(l ? Color.FromArgb(242, 243, 245) : Color.FromArgb(30, 33, 39))) g.FillRectangle(b, 0, 0, Nav * k, Height);
         Painter.PutLogo(g, 43 * k, 39 * k, S(40), false);
         T(g, "FiveMWidget", 16, true, look.Ink, R(70, 19, 136, 40), Mid);
+        for (int i = 0; i < Tabs.Length; i++) if (tab != i && hot == "t" + i) Fill(g, R(12, 78 + i * 46, Nav - 24, 42), 8, look.Hover);
+        Fill(g, R(12, 78 + Slide("tab", tab) * 46, Nav - 24, 42), 8, picked);
         for (int i = 0; i < Tabs.Length; i++)
         {
             RectangleF r = R(12, 78 + i * 46, Nav - 24, 42);
-            if (tab == i || hot == "t" + i) Fill(g, r, 8, tab == i ? picked : look.Hover);
             Glyph(g, TabIcons[i], 32, 99 + i * 46, look.Ink);
             T(g, Tabs[i], 14, tab == i, look.Ink, R(48, 78 + i * 46, 140, 42), Mid);
             Hit(g, r, "t" + i);
@@ -2533,12 +2596,17 @@ class PanelWindow : Form
             float[] ws = { 76, 52, 52, 58, 58 };
             float ex = right - 302;
             Fill(g, R(ex, 449, 302, 44), 8, l ? Color.FromArgb(232, 234, 238) : look.Field);
-            for (int i = 0, now = app.PaceIndex; i < Paces.Length; ex += ws[i++])
+            int now = app.PaceIndex;
+            float paceX = ex + 3, pace;
+            for (int i = 0; i < now; i++) paceX += ws[i];
+            for (int i = 0; i < Paces.Length; i++) if (i != now && app.PaceAllowed(i) && hot == "e" + i) { float hx = ex + 3; for (int j = 0; j < i; j++) hx += ws[j]; Fill(g, R(hx, 452, ws[i], 38), 6, look.Hover); }
+            Fill(g, R(Slide("paceX", paceX), 452, Slide("paceW", ws[now]), 38), 6, Look.Accent);
+            pace = Slide("pace", now);
+            for (int i = 0; i < Paces.Length; ex += ws[i++])
             {
                 RectangleF q = R(ex + 3, 452, ws[i], 38);
                 bool on = now == i, may = app.PaceAllowed(i);
-                if (on || (may && hot == "e" + i)) Fill(g, q, 6, on ? Look.Accent : look.Hover);
-                T(g, Paces[i], 13, on, on ? Color.FromArgb(8, 32, 30) : may ? look.Ink : Color.FromArgb(110, look.Dim), q, MidCenter);
+                T(g, Paces[i], 13, on, Motion.Mix(may ? look.Ink : Color.FromArgb(110, look.Dim), Color.FromArgb(8, 32, 30), Near(pace, i)), q, MidCenter);
                 if (may) Hit(g, q, "e" + i);
             }
         }
@@ -2548,12 +2616,13 @@ class PanelWindow : Form
             Row(g, left, right, y, 62, "Rozmiar", "Zmianę od razu widać w podglądzie", true);
             float w = 76, sx = right - 3 * w - 6;
             Fill(g, R(sx, y + 9, 3 * w + 6, 44), 8, l ? Color.FromArgb(232, 234, 238) : look.Field);
+            for (int i = 0; i < 3; i++) if (Cfg.Size != i && hot == "s" + i) Fill(g, R(sx + 3 + i * w, y + 12, w, 38), 6, look.Hover);
+            float size = Slide("size", Cfg.Size);
+            Fill(g, R(sx + 3 + size * w, y + 12, w, 38), 6, Look.Accent);
             for (int i = 0; i < 3; i++)
             {
                 RectangleF r = R(sx + 3 + i * w, y + 12, w, 38);
-                bool on = Cfg.Size == i;
-                if (on || hot == "s" + i) Fill(g, r, 6, on ? Look.Accent : look.Hover);
-                T(g, Sizes[i], 14, on, on ? Color.FromArgb(8, 32, 30) : look.Ink, r, MidCenter);
+                T(g, Sizes[i], 14, Cfg.Size == i, Motion.Mix(look.Ink, Color.FromArgb(8, 32, 30), Near(size, i)), r, MidCenter);
                 Hit(g, r, "s" + i);
             }
             y += 62;
@@ -2584,17 +2653,22 @@ class PanelWindow : Form
             if (i > 0 || tab == 1) using (Pen p = new Pen(look.Line, Math.Max(1, k))) g.DrawLine(p, left * k, y * k, right * k, y * k);
             if (r.Flip == null) continue;
             RectangleF t = R(right - 42, y + h / 2 - 11, 42, 22);
+            float v = Slide(tab + r.Name, r.On ? 1 : 0), d = 14 * k;
             using (GraphicsPath p = Painter.Round(t, 10.9f * k))
-                if (r.On) using (Brush b = new SolidBrush(Look.Accent)) g.FillPath(b, p);
-                else using (Pen o = new Pen(look.Dim, 1.3f * k)) g.DrawPath(o, p);
-            float d = 14 * k;
-            using (Brush b = new SolidBrush(r.On ? Color.White : look.Dim)) g.FillEllipse(b, r.On ? t.Right - d - 4 * k : t.X + 4 * k, t.Y + (t.Height - d) / 2, d, d);
+            {
+                if (v < 1) using (Pen o = new Pen(Color.FromArgb((int)(255 * (1 - v)), look.Dim), 1.3f * k)) g.DrawPath(o, p);
+                if (v > 0) using (Brush b = new SolidBrush(Color.FromArgb((int)(255 * v), Look.Accent))) g.FillPath(b, p);
+            }
+            using (Brush b = new SolidBrush(Motion.Mix(look.Dim, Color.White, v))) g.FillEllipse(b, t.X + 4 * k + v * (t.Width - d - 8 * k), t.Y + (t.Height - d) / 2, d, d);
             Hit(g, R(left - 6, y + 3, right - left + 12, h - 6), "r" + i); // cały wiersz jest klikalny
         }
         if (tab == 1) Button(g, "Przywróć położenie", "!position", left, y + 12, false);
         if (tab == 3 && Updater.Ready) Button(g, "Sprawdź aktualizację", "!update", left, y + 12, false);
         Hit(g, low, "low");
         Hit(g, x, "exit");
+        bool moving = false;
+        foreach (Glide a in glides.Values) moving |= a.Moving;
+        if (moving != motion.Enabled) motion.Enabled = moving;
     }
     void Row(Graphics g, float x, float right, float y, float h, string name, string note, bool strong)
     {
@@ -2761,8 +2835,10 @@ class Toast : Form
 {
     readonly Look look; readonly float k; readonly string title; readonly string[] items; readonly int[] tops;
     readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer { Interval = 250 };
-    int left = Cfg.ToastSeconds * 1000;
-    bool hot;
+    readonly System.Windows.Forms.Timer motion = new System.Windows.Forms.Timer { Interval = Motion.Frame };
+    readonly bool lively = Motion.On;
+    int left = Cfg.ToastSeconds * 1000, moveAt, home;
+    bool hot, leaving;
 
     public Toast(Look l, float scale, string head, string[] list)
     {
@@ -2782,9 +2858,33 @@ class Toast : Form
         tick.Tick += delegate
         {
             if (!Bounds.Contains(Cursor.Position)) left -= tick.Interval; // pod myszą czas stoi, żeby zdążyć przeczytać
-            if (left <= 0 || Native.FullScreenApp()) Close();
+            if (Native.FullScreenApp()) Close();
+            else if (left <= 0) GoAway();
         };
         tick.Start();
+        home = Left;
+        if (!lively) return;
+        // wsuwa się tylko kawałek, żeby nie wchodzić na drugi monitor
+        Opacity = 0; Left = home + S(36);
+        motion.Tick += delegate { Slide(); };
+    }
+    protected override void OnShown(EventArgs e) { base.OnShown(e); if (lively) { moveAt = Environment.TickCount; motion.Start(); } }
+    void Slide()
+    {
+        float t = Motion.Part(moveAt, Motion.ToastMs), e = Motion.Ease(t);
+        if (leaving) e = 1 - t * t;
+        Left = home + (int)Math.Round(S(36) * (1 - e));
+        Opacity = e;
+        if (t < 1) return;
+        motion.Stop();
+        if (leaving) Close();
+    }
+    void GoAway()
+    {
+        if (!lively) { Close(); return; }
+        if (leaving) return;
+        leaving = true; moveAt = Environment.TickCount;
+        motion.Start();
     }
     int S(float v) { return (int)Math.Round(v * k); }
     Font BodyFont() { return new Font("Segoe UI", 13 * k, FontStyle.Regular, GraphicsUnit.Pixel); }
@@ -2795,9 +2895,9 @@ class Toast : Form
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Native.RoundCorners(Handle, look.Line); }
     protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); Hot(Cross.Contains(e.Location)); }
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); Hot(false); }
-    protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (Cross.Contains(e.Location)) Close(); }
+    protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (Cross.Contains(e.Location)) GoAway(); }
     void Hot(bool on) { if (on == hot) return; hot = on; Cursor = on ? Cursors.Hand : Cursors.Default; Invalidate(); }
-    protected override void Dispose(bool d) { if (d) tick.Dispose(); base.Dispose(d); }
+    protected override void Dispose(bool d) { if (d) { tick.Dispose(); motion.Dispose(); } base.Dispose(d); }
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -3083,13 +3183,36 @@ static class Painter
 
             DrawLogo(g, 6 * k, h, k, v.Off || v.Wait);
             float tx = TextX * k, line = cy + BigPx * .357f * k; // wspólna linia bazowa
-            Text(g, v.Big, BigPx * k, true, v.Off ? Cfg.Offline : v.Full ? Cfg.Full : ink, tx, line, 300 * k);
+            Color big = v.Off ? Cfg.Offline : v.Full ? Cfg.Full : ink;
+            Roll roll = v.Roll;
+            if (roll != null && roll.Alive) big = Motion.Mix(roll.Up ? Cfg.Online : Cfg.Offline, big, (Motion.Part(roll.Start, Motion.FlashMs) - .4f) / .6f);
+            if (roll != null && roll.Rolling) RollText(g, roll, v.Big, BigPx * k, big, tx, line);
+            else Text(g, v.Big, BigPx * k, true, big, tx, line, 300 * k);
             Text(g, v.Small, SmallPx * k, false, ink, tx + W(v.Big, BigPx * k, true) + 4 * k, line, 100 * k);
 
             float x = MainWidth(v, k);
             foreach (Battery b in v.Bats) { DrawBattery(g, b, x, cy, k, ink); x += BatWidth(b, k); }
         }
         return bmp;
+    }
+
+    // Cyfry, które się zmieniły, przesuwają się w górę (przybyło) albo w dół (ubyło); reszta stoi.
+    static void RollText(Graphics g, Roll roll, string now, float px, Color c, float x, float line)
+    {
+        float t = Motion.Ease(Motion.Part(roll.Start, Motion.RollMs)), step = px * 1.1f, dir = roll.Up ? 1 : -1;
+        string old = roll.Old.PadLeft(now.Length);
+        old = old.Substring(old.Length - now.Length);
+        GraphicsState all = g.Save();
+        g.SetClip(new RectangleF(x - px, line - px * .95f, px * (now.Length + 2), px * 1.2f));
+        g.TextRenderingHint = TextRenderingHint.AntiAlias; // bez dociągania do siatki ruch jest płynny
+        for (int i = 0; i < now.Length; i++)
+        {
+            float at = x + W(now.Substring(0, i), px, true);
+            if (old[i] == now[i]) { Text(g, now[i].ToString(), px, true, c, at, line, px * 2); continue; }
+            Text(g, old[i].ToString(), px, true, Color.FromArgb((int)(255 * (1 - t)), c), at, line - dir * step * t, px * 2);
+            Text(g, now[i].ToString(), px, true, Color.FromArgb((int)(255 * t), c), at, line + dir * step * (1 - t), px * 2);
+        }
+        g.Restore(all);
     }
 
     // logo.png zawiera to samo logo przygotowane osobno dla kilku wielkości, żeby było ostre przy każdej skali
@@ -3812,6 +3935,7 @@ class App : ApplicationContext
             Sync();
         };
         poll.Tick += delegate { if (Active) Poll(); };
+        motion.Tick += delegate { MotionTick(); };
         power.Tick += delegate { if (Active) ScanBatteries(); };
         mouse.Tick += delegate { CountUsage(); if (Active) CheckMouse(); };
         plug.Tick += delegate { if (scanning == 0) { plug.Stop(); CheckMouse(); } };
@@ -3985,10 +4109,30 @@ class App : ApplicationContext
         finally { syncing = false; }
     }
 
+    readonly System.Windows.Forms.Timer motion = new System.Windows.Forms.Timer();
+    void StartRoll(View was, View v)
+    {
+        int a, b;
+        if (was.Big == v.Big) { v.Roll = was.Roll; return; } // np. zmiana baterii w trakcie animacji
+        if (!Motion.On || !Visible || Native.FullScreenApp() || !int.TryParse(was.Big, out a) || !int.TryParse(v.Big, out b)) return;
+        v.Roll = new Roll { Old = was.Big, Up = b > a };
+        motion.Interval = Motion.Frame;
+        motion.Start();
+    }
+    void MotionTick()
+    {
+        Roll r = View.Roll;
+        if (r == null || !r.Alive) { motion.Stop(); View.Roll = null; }
+        else if (!r.Rolling) motion.Interval = 2 * Motion.Frame; // sam kolor nie potrzebuje tylu klatek
+        foreach (Strip s in strips) if (!s.Hidden) s.Render();
+        if (panel != null) panel.PreviewChanged();
+    }
+
     void Changed()
     {
         View v = MakeView(Cfg.Server, st, Shown());
         bool same = v.Sign() == View.Sign();
+        StartRoll(View, v);
         View = v;
         PaintCard();
         if (panel != null) panel.Invalidate();
@@ -4054,6 +4198,7 @@ class App : ApplicationContext
             r.Add(new PanelRow { Name = "Uruchamiaj z Windowsem", Note = "Widget włącza się razem z komputerem", On = AutostartOn(), Flip = delegate { ToggleAutostart(); } });
             if (Updater.Ready) r.Add(new PanelRow { Name = "Aktualizuj automatycznie", Note = "Nowe wersje instalują się same", On = Cfg.AutoUpdate, Flip = delegate { Cfg.AutoUpdate = !Cfg.AutoUpdate; Cfg.Save(); if (Cfg.AutoUpdate) CheckUpdate(false); } });
             r.Add(new PanelRow { Name = "Odświeżaj też w grze", Note = "Po wyjściu z gry liczby są od razu aktualne", On = Cfg.InGame, Flip = delegate { Cfg.InGame = !Cfg.InGame; Cfg.Save(); } });
+            r.Add(new PanelRow { Name = "Animacje", Note = Motion.Allowed ? "Krótkie, tylko przy zmianach" : "Wyłączone w ustawieniach Windowsa", On = Cfg.Animate, Flip = delegate { Cfg.Animate = !Cfg.Animate; Cfg.Save(); } });
         }
         return r;
     }
@@ -4511,6 +4656,8 @@ static class Native
     [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
     [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
     [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr d, ref PT p, ref PT s, IntPtr src, ref PT sp, int key, ref BLEND b, int f);
+    [DllImport("user32.dll")] static extern bool SystemParametersInfo(int what, int p, out int value, int flags);
+    public static bool AnimationsOn() { int on; return !SystemParametersInfo(0x1042, 0, out on, 0) || on != 0; } // SPI_GETCLIENTAREAANIMATION
     [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr h);
     [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr h);
     [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr h, IntPtr o);
