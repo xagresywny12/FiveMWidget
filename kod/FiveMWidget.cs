@@ -23,8 +23,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
-[assembly: System.Reflection.AssemblyVersion("1.7.7.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.7.7.0")]
+[assembly: System.Reflection.AssemblyVersion("1.7.8.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.7.8.0")]
 [assembly: System.Reflection.AssemblyTitle("FiveM Widget")]
 [assembly: System.Reflection.AssemblyProduct("FiveM Widget")]
 
@@ -60,7 +60,7 @@ static class Cfg
     public const string UpdateKey = "<RSAKeyValue><Modulus>3fjCA9fBmMNjMJx/t4Ru/Ix4d5D/4rCWVKEwbdnn5H+UhsDLApmOeEBbZpHOyv+zNA084St/h9ARvddhMmNfDTcLucocvvxppaH/0Uxqlo/L27Atg268TQ7EjI9/WYLmX6VctxUUFXCDgysouIQ67CpayV0LbmXfgDSI7U+1edSFxQ5RggyNjb9GFJLhJRGzJSONEcA8+c+jyO8eYCXvMHTl0SoqfjpvZ9RmLGSTCee/VatJ/M7vP3kKBoe58Q3THhttulsf/gnkO9MTKsxL7Y8u2tOAq2oLFIfflCSVvsHVYzwOdd3IIcKODArKPqqDB0dPtBEtF56rPlwafhA7EyXt266QalZK66fKX6Hj4RBcHJ9nxb8w1aBcYsJbp40MRyuA1FgPcHBibTgNogrCAxlKLeY7HsoMRHJwKIckseMmra1KgmiUw9tp25lMo9u6w5+SZdSbkcz+NLff35z17qYF1rThr8lv9ezeEEDAVrYmuglHyGusCuMdgjaCaZFh</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";          // klucz publiczny autora (klucz-publiczny.txt)
     // lista zmian pokazywana po aktualizacji, do zmiany przy każdej wersji
     public static readonly string[] Changes = {
-        "Widget mniej obciąża komputer" };
+        "Trzy style na pasku: czysty, kapsułki i paski (zakładka Wygląd)" };
     public const int ToastSeconds = 15;          // jak długo widać tę listę
     public const int UpdateMinutes = 60;         // co ile sprawdzać aktualizacje
     public static readonly int[] RefreshChoices = { 5, 15, 30, 60, 300 }; // sekundy; pierwsza to „na żywo”
@@ -98,6 +98,7 @@ static class Cfg
     public static bool Animate = true;           // krótkie animacje przy zmianach
     public static int Zoom = 100;                // wielkość w procentach (100 = jak zegar Windows)
     public const int ZoomMin = 80, ZoomMax = 140;
+    public static int Style = 0;                 // wygląd na pasku: 0 czysty, 1 kapsułki, 2 paski
     public static int KeyMic = 0, KeyHead = 0;   // skróty: kod klawisza + Hotkeys.Ctrl/Shift/Alt, 0 = brak
     public static bool AllScreens = true;
     public static bool Split = false;            // osoby, baterie i serwer jako osobne kawałki paska
@@ -126,6 +127,7 @@ static class Cfg
                 string k = line.Substring(0, i).Trim(), v = line.Substring(i + 1).Trim();
                 if (k == "serwer") Server = Fetcher.Normalize(v) ?? "";
                 if (k == "nazwa") Name = v;
+                if (k == "styl") { int st; if (int.TryParse(v, out st)) Style = Math.Max(0, Math.Min(2, st)); }
                 if (k == "skrot_mikrofon") int.TryParse(v, out KeyMic);
                 if (k == "skrot_sluchawki") int.TryParse(v, out KeyHead);
                 if (k == "rozdzielone") Split = v == "1";
@@ -171,7 +173,7 @@ static class Cfg
             Directory.CreateDirectory(Dir);
             List<string> warned = new List<string>();
             foreach (KeyValuePair<string, int> w in Warned) warned.Add(w.Key + ":" + w.Value);
-            File.WriteAllLines(Path.Combine(Dir, "ustawienia.txt"), new[] { "premium=" + PremiumCode, "animacje=" + (Animate ? 1 : 0), "slaba_bateria=" + (WarnLow ? 1 : 0), "powiadomiono=" + string.Join("|", warned.ToArray()), "serwer=" + Server, "nazwa=" + Name, "rozdzielone=" + (Split ? 1 : 0), "miejsca=" + string.Join(",", Array.ConvertAll(Places, delegate(int n) { return n == Auto ? "" : n.ToString(); })), "pokaz_serwer=" + (ShowServer ? 1 : 0), "baterie=" + (ShowBatteries ? 1 : 0), "ukryte_baterie=" + string.Join("|", HiddenBatteries.ToArray()), "ostatni_poziom=" + level, "rozmiar=" + (Zoom > 125 ? 2 : Zoom > 108 ? 1 : 0), "wielkosc=" + Zoom, "skrot_mikrofon=" + KeyMic, "skrot_sluchawki=" + KeyHead, "wszystkie_ekrany=" + (AllScreens ? 1 : 0), "odswiezanie=" + Refresh, "czcionka=" + Face, "autostart_ustawiony=" + (AutostartSet ? 1 : 0), "aktualizuj=" + (AutoUpdate ? 1 : 0), "pomin_wersje=" + SkipVersion, "odswiezaj_w_grze=" + (InGame ? 1 : 0), "przesuniecie2=" + Offset2, "przesuniecie=" + Offset });
+            File.WriteAllLines(Path.Combine(Dir, "ustawienia.txt"), new[] { "premium=" + PremiumCode, "animacje=" + (Animate ? 1 : 0), "slaba_bateria=" + (WarnLow ? 1 : 0), "powiadomiono=" + string.Join("|", warned.ToArray()), "serwer=" + Server, "nazwa=" + Name, "rozdzielone=" + (Split ? 1 : 0), "miejsca=" + string.Join(",", Array.ConvertAll(Places, delegate(int n) { return n == Auto ? "" : n.ToString(); })), "pokaz_serwer=" + (ShowServer ? 1 : 0), "baterie=" + (ShowBatteries ? 1 : 0), "ukryte_baterie=" + string.Join("|", HiddenBatteries.ToArray()), "ostatni_poziom=" + level, "rozmiar=" + (Zoom > 125 ? 2 : Zoom > 108 ? 1 : 0), "wielkosc=" + Zoom, "styl=" + Style, "skrot_mikrofon=" + KeyMic, "skrot_sluchawki=" + KeyHead, "wszystkie_ekrany=" + (AllScreens ? 1 : 0), "odswiezanie=" + Refresh, "czcionka=" + Face, "autostart_ustawiony=" + (AutostartSet ? 1 : 0), "aktualizuj=" + (AutoUpdate ? 1 : 0), "pomin_wersje=" + SkipVersion, "odswiezaj_w_grze=" + (InGame ? 1 : 0), "przesuniecie2=" + Offset2, "przesuniecie=" + Offset });
         }
         catch (Exception e) { Log(e); }
     }
@@ -2321,7 +2323,7 @@ class View
     }
     public string Sign()
     {
-        string t = Cfg.Zoom + "|" + Cfg.Face + "|" + Big + "|" + Small + "|" + Off + Wait + Full + NoServer;
+        string t = Cfg.Zoom + "|" + Cfg.Style + "|" + Cfg.Face + "|" + Big + "|" + Small + "|" + Off + Wait + Full + NoServer;
         foreach (Battery b in Bats) t += "|" + b.Kind + b.Percent + b.Charging;
         return t;
     }
@@ -2490,7 +2492,7 @@ class PanelRow { public string Icon = "", Name = "", Note = "", Act = "", ActLab
 // Okno zarządzania: zakładki po lewej, u góry prawdziwy podgląd widgetu. Rysujemy je sami, zwykłe są tylko pola tekstowe.
 class PanelWindow : Form
 {
-    const int Wide = 780, High = 540, Nav = 210, Head = 138, Pad = 26;
+    const int Wide = 780, High = 562, Nav = 210, Head = 138, Pad = 26;
     static readonly string[] Tabs = { "Serwer", "Wygląd", "Baterie", "System", "Discord" }, TabIcons = { "server", "size", "battery", "power", "voice" }, Paces = { "Na żywo", "15 s", "30 s", "1 min", "5 min" };
     static readonly StringFormat Mid = new StringFormat(StringFormatFlags.NoWrap) { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter };
     static readonly StringFormat MidCenter = new StringFormat(StringFormatFlags.NoWrap) { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Center };
@@ -2614,6 +2616,7 @@ class PanelWindow : Form
             if (n == Faces.Custom && (!Faces.HasCustom || Cfg.Face == Faces.Custom)) app.PickCustomFont();
             else { Cfg.Face = n; Cfg.Save(); app.PanelAction("size"); }
         }
+        else if (c == 'y') { Cfg.Style = n; Cfg.Save(); app.PanelAction("size"); }
         else if (c == 'm') { DcStore.Max = new[] { 3, 5, 8 }[n]; DcStore.Save(); app.PanelAction("size"); }
         else if (id == "exit") { Close(); return; }
         else if (id == "low") { hot = focus = ""; WindowState = FormWindowState.Minimized; return; }
@@ -2873,18 +2876,33 @@ class PanelWindow : Form
         y = 190;
         if (tab == 1)
         {
-            Row(g, left, right, y, 62, "Rozmiar", "Przeciągnij, od razu widać na pasku", true);
-            float tx = right - 222, tw = 160, cy = y + 31;
+            Row(g, left, right, y, 56, "Rozmiar", "Przeciągnij, od razu widać na pasku", true);
+            float tx = right - 222, tw = 160, cy = y + 28;
             float at = tx + tw * (Cfg.Zoom - Cfg.ZoomMin) / (Cfg.ZoomMax - Cfg.ZoomMin);
             Fill(g, R(tx, cy - 3, tw, 6), 3, l ? Color.FromArgb(222, 225, 230) : look.Field);
             Fill(g, R(tx, cy - 3, Math.Max(6, at - tx), 6), 3, Look.Accent);
             float dot = hot == "z" || focus == "z" || sliding ? 11 : 9;
             using (Brush b = new SolidBrush(Look.Accent)) g.FillEllipse(b, R(at - dot, cy - dot, 2 * dot, 2 * dot));
             using (Brush b = new SolidBrush(Color.White)) g.FillEllipse(b, R(at - dot + 3, cy - dot + 3, 2 * dot - 6, 2 * dot - 6));
-            T(g, Cfg.Zoom + "%", 14, true, look.Ink, R(right - 56, y + 19, 58, 24), MidRight);
+            T(g, Cfg.Zoom + "%", 14, true, look.Ink, R(right - 56, y + 16, 58, 24), MidRight);
             slider = R(tx, cy - 16, tw, 32);
             Hit(g, R(tx - 12, cy - 16, tw + 24, 32), "z");
-            y += 62;
+            y += 56;
+            using (Pen p = new Pen(look.Line, Math.Max(1, k))) g.DrawLine(p, left * k, y * k, right * k, y * k);
+            T(g, "Styl na pasku", 15, false, look.Ink, R(left - 2, y + 11, 200, 24), Mid);
+            string[] styles = { "Czysty", "Kapsułki", "Paski" };
+            float sw = 90, sx = right - 3 * sw - 6;
+            Fill(g, R(sx, y + 5, 3 * sw + 6, 36), 8, l ? Color.FromArgb(232, 234, 238) : look.Field);
+            if (hot.Length == 2 && hot[0] == 'y' && hot[1] - '0' != Cfg.Style) Fill(g, R(sx + 3 + (hot[1] - '0') * sw, y + 8, sw, 30), 6, look.Hover);
+            float style = Slide("style", Cfg.Style);
+            Fill(g, R(sx + 3 + style * sw, y + 8, sw, 30), 6, Look.Accent);
+            for (int i = 0; i < 3; i++)
+            {
+                RectangleF r = R(sx + 3 + i * sw, y + 8, sw, 30);
+                T(g, styles[i], 13, Cfg.Style == i, Motion.Mix(look.Ink, Color.FromArgb(8, 32, 30), Near(style, i)), r, MidCenter);
+                Hit(g, r, "y" + i);
+            }
+            y += 46;
             using (Pen p = new Pen(look.Line, Math.Max(1, k))) g.DrawLine(p, left * k, y * k, right * k, y * k);
             T(g, "Czcionka", 15, false, look.Ink, R(left - 2, y + 8, 200, 24), Mid);
             T(g, "Skąd wziąć czcionki?", 12.5f, false, hot == "!fonts" ? Look.Accent : look.Dim, R(right - 220, y + 9, 222, 22), MidRight);
@@ -2894,25 +2912,25 @@ class PanelWindow : Form
             for (int i = 0; i < faceN; i++)
             {
                 bool custom = i == Faces.Custom, empty = custom && !Faces.HasCustom;
-                RectangleF r = R(left + i % 3 * (cw + 5), y + 36 + i / 3 * 49, cw, 44);
+                RectangleF r = R(left + i % 3 * (cw + 5), y + 36 + i / 3 * 41, cw, 37);
                 bool on = Cfg.Face == i && !empty;
                 Fill(g, r, 7, on ? picked : hot == "c" + i ? look.Hover : l ? Color.FromArgb(242, 243, 245) : Color.FromArgb(30, 33, 39));
                 using (GraphicsPath p = Painter.Round(r, 7 * k)) using (Pen o = new Pen(on ? Look.Accent : look.Line, (on ? 1.5f : 1) * k)) g.DrawPath(o, p);
                 if (empty)
                 {
-                    Glyph(g, "plus", r.X / k + r.Width / (2 * k), r.Y / k + 16, look.Dim);
-                    T(g, "Wgraj własną", 11, false, look.Dim, new RectangleF(r.X, r.Y + 25 * k, r.Width, 16 * k), MidCenter);
+                    Glyph(g, "plus", r.X / k + r.Width / (2 * k), r.Y / k + 13, look.Dim);
+                    T(g, "Wgraj własną", 11, false, look.Dim, new RectangleF(r.X, r.Y + 21 * k, r.Width, 15 * k), MidCenter);
                 }
                 else
                 {
                     g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit; // tak samo jak na pasku
-                    Painter.Sample(g, i, k, look.Ink, new RectangleF(r.X, r.Y + 2 * k, r.Width, 23 * k));
+                    Painter.Sample(g, i, k, look.Ink, new RectangleF(r.X, r.Y + k, r.Width, 20 * k));
                     g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-                    T(g, custom ? "Własna" : Faces.Names[i], 11, false, look.Dim, new RectangleF(r.X, r.Y + 25 * k, r.Width, 16 * k), MidCenter);
+                    T(g, custom ? "Własna" : Faces.Names[i], 11, false, look.Dim, new RectangleF(r.X, r.Y + 21 * k, r.Width, 15 * k), MidCenter);
                 }
                 Hit(g, r, "c" + i);
             }
-            y += 190;
+            y += 162;
         }
         float h = Math.Min(62, (High - 14 - (tab == 3 || tab == 1 ? 56 : 0) - y) / Math.Max(1, rows.Count));
         for (int i = 0; i < rows.Count; i++, y += h)
@@ -4525,7 +4543,7 @@ static class Painter
     static float MainWidth(View v, float k)
     {
         if (v.NoServer) return v.Bats.Count > 0 ? Gap * k : 0;
-        return TextX * k + W(v.Big, BigPx * k, true) + (v.Small == "" ? 0 : 4 * k + W(v.Small, SmallPx * k, false)) + Gap * k;
+        return TextX * k + W(v.Big, BigPx * k, true) + (v.Small == "" ? 0 : 4 * k + W(v.Small, SmallPx * k, false)) + Gap * k + (Cfg.Style == 1 ? 4 * k : 0);
     }
     static float BatTextX { get { return Gap + 13 * IconScale + 6; } }
     static float BatWidth(Battery b, float k) { return BatTextX * k + W(b.Label, BatPx * k, true) + (Gap - 1) * k; }
@@ -4533,7 +4551,7 @@ static class Painter
     static int Voice(View v, float k) { return v.NoVoice ? 0 : DcView.Width(k); }
     public static int Measure(View v, float k)
     {
-        if (v.Width > 0 && v.WidthK == k && v.WidthSize == Cfg.Zoom * 100 + Cfg.Face) return v.Width + Voice(v, k);
+        if (v.Width > 0 && v.WidthK == k && v.WidthSize == Cfg.Zoom * 1000 + Cfg.Style * 100 + Cfg.Face) return v.Width + Voice(v, k);
         // NoServer bez baterii ma szerokość 0 i nie trafia do pamięci
         float w;
         int was = face;
@@ -4544,7 +4562,7 @@ static class Painter
             foreach (Battery b in v.Bats) w += BatWidth(b, k);
         }
         finally { face = was; }
-        v.WidthK = k; v.WidthSize = Cfg.Zoom * 100 + Cfg.Face;
+        v.WidthK = k; v.WidthSize = Cfg.Zoom * 1000 + Cfg.Style * 100 + Cfg.Face;
         v.Width = (int)Math.Ceiling(w);
         int all = v.Width + Voice(v, k);
         return all > 0 || v.NoDots ? all : (int)Math.Ceiling(EmptyW * k);
@@ -4598,9 +4616,15 @@ static class Painter
                     using (GraphicsPath p = Round(new RectangleF(2 * k, .5f, w - 4 * k, h - 1), 6 * k))
                     using (Brush br = new SolidBrush(Color.FromArgb(light ? 24 : 26, ink))) g.FillPath(br, p);
                 float y = 0;
-                if (!v.NoVoice) { DcView.DrawColumn(g, w, k, ink); y = DcView.Height(w, k); }
+                if (!v.NoVoice)
+                {
+                    int voice = DcView.Height(w, k);
+                    if (Cfg.Style != 0 && voice > 0) Pill(g, new RectangleF(4 * k, k, w - 8 * k, voice - 2 * k), 12 * k, ink);
+                    DcView.DrawColumn(g, w, k, ink); y = voice;
+                }
                 if (!v.NoServer)
                 {
+                    if (Cfg.Style == 1) Pill(g, new RectangleF(3 * k, y + 2 * k, w - 6 * k, TallMain(v, w, k) - 4 * k), 10 * k, ink);
                     float logo = TallLogo(w, k), big = Fitted(v.Big, BigPx * k, true, w - 4 * k);
                     PutLogo(g, w / 2f, y + 6 * k + logo / 2, (int)Math.Round(logo), v.Off || v.Wait);
                     float line = y + 6 * k + logo + big * .95f, bx = (w - W(v.Big, big, true)) / 2;
@@ -4614,6 +4638,7 @@ static class Painter
                         float small = Fitted(v.Small, SmallPx * k, false, w - 4 * k);
                         Text(g, v.Small, small, false, ink, (w - W(v.Small, small, false)) / 2, line + small * 1.15f, w);
                     }
+                    if (Cfg.Style == 2) Level(g, 7 * k, y + TallMain(v, w, k) - 5 * k, w - 14 * k, k, Filled(v), ink, v.Full ? Cfg.Full : Look.Accent);
                     y += TallMain(v, w, k);
                 }
                 else if (v.Bats.Count == 0 && y == 0 && !v.NoDots)
@@ -4622,11 +4647,13 @@ static class Painter
                             using (GraphicsPath p = Round(new RectangleF(w / 2f + (i % 2 == 0 ? -8 : 1) * k, h / 2f + (i < 2 ? -8 : 1) * k, 7 * k, 7 * k), 2 * k)) g.FillPath(br, p);
                 foreach (Battery b in v.Bats)
                 {
-                    using (Pen sep = new Pen(Color.FromArgb(85, ink), Math.Max(1, (float)Math.Round(k)))) g.DrawLine(sep, w / 2f - 9 * k, y + 2 * k, w / 2f + 9 * k, y + 2 * k);
+                    if (Cfg.Style == 1) Pill(g, new RectangleF(3 * k, y + 2 * k, w - 6 * k, TallBattery(k) - 4 * k), 10 * k, ink);
+                    else if (Cfg.Style == 0) using (Pen sep = new Pen(Color.FromArgb(85, ink), Math.Max(1, (float)Math.Round(k)))) g.DrawLine(sep, w / 2f - 9 * k, y + 2 * k, w / 2f + 9 * k, y + 2 * k);
                     Color c = b.Charging || b.Percent < 0 || b.Percent > Cfg.BatteryMid ? ink : b.Percent > Cfg.BatteryLow ? Cfg.Full : Cfg.Offline;
                     BatteryIcon(g, b, w / 2f, y + (10 + 7 * IconScale) * k, k, ink);
                     float px = Fitted(b.Label, BatPx * k, true, w - 4 * k);
                     Text(g, b.Label, px, true, c, (w - W(b.Label, px, true)) / 2, y + (10 + 14 * IconScale) * k + px, w);
+                    if (Cfg.Style == 2 && b.Percent >= 0) Level(g, 9 * k, y + TallBattery(k) - 3 * k, w - 18 * k, k, b.Percent / 100f, ink, LevelColor(b));
                     y += TallBattery(k);
                 }
             }
@@ -4634,6 +4661,25 @@ static class Painter
         }
         finally { face = was; }
     }
+
+    // kapsułki: jasne tło pod każdą grupą
+    static void Pill(Graphics g, RectangleF r, float round, Color ink)
+    {
+        if (r.Width < 2 || r.Height < 2) return;
+        using (GraphicsPath p = Round(r, Math.Min(round, Math.Min(r.Width, r.Height) / 2 - .01f)))
+        using (Brush b = new SolidBrush(Color.FromArgb(ink.R > 128 ? 34 : 22, ink))) g.FillPath(b, p);
+    }
+    // paski: ile serwer jest zapełniony i ile zostało baterii
+    static void Level(Graphics g, float x, float y, float w, float k, float part, Color ink, Color fill)
+    {
+        Bar(g, new RectangleF(x, y, w, 3 * k), part, ink, fill, fill);
+    }
+    static float Filled(View v) // 0..1: gracze / miejsca
+    {
+        int now, max;
+        return !v.Off && !v.Wait && int.TryParse(v.Big, out now) && int.TryParse(Regex.Replace(v.Small, "[^0-9]", ""), out max) && max > 0 ? (float)now / max : 0;
+    }
+    static Color LevelColor(Battery b) { return b.Percent > Cfg.BatteryMid || b.Charging ? Look.Accent : b.Percent > Cfg.BatteryLow ? Cfg.Full : Cfg.Offline; }
 
     static Bitmap DrawStrip(int h, float k, bool light, bool hover, View v)
     {
@@ -4653,18 +4699,28 @@ static class Painter
                 using (GraphicsPath p = Round(new RectangleF(.5f, cy - 20 * k, w - 1, 40 * k), 6 * k))
                 using (Brush br = new SolidBrush(Color.FromArgb(light ? 24 : 26, ink))) g.FillPath(br, p);
 
+            float tallPill = Math.Min(h - 6 * k, Pick(30, 34, 38) * k);
+            if (Cfg.Style != 0 && Voice(v, k) > 0) Pill(g, new RectangleF(k, cy - tallPill / 2, Voice(v, k) - 6 * k, tallPill), tallPill / 2, ink);
             if (!v.NoVoice) DcView.DrawBar(g, h, k, ink);
             g.TranslateTransform(Voice(v, k), 0); // reszta widgetu za awatarami
+            if (Cfg.Style == 1)
+            {
+                if (!v.NoServer) Pill(g, new RectangleF(2 * k, cy - tallPill / 2, MainWidth(v, k) - 4 * k, tallPill), tallPill / 2, ink);
+                float at = MainWidth(v, k);
+                foreach (Battery b in v.Bats) { Pill(g, new RectangleF(at + 2 * k, cy - tallPill / 2, BatWidth(b, k) - 4 * k, tallPill), tallPill / 2, ink); at += BatWidth(b, k); }
+            }
             if (!v.NoServer)
             {
                 DrawLogo(g, 6 * k, h, k, v.Off || v.Wait);
-                float tx = TextX * k, line = cy + BigPx * .357f * k; // wspólna linia bazowa
+                float tx = TextX * k, line = cy + BigPx * .357f * k - (Cfg.Style == 2 ? 3 * k : 0); // wspólna linia bazowa
                 Color big = v.Off ? Cfg.Offline : v.Full ? Cfg.Full : ink;
                 Roll roll = v.Roll;
                 if (roll != null && roll.Alive) big = Motion.Mix(roll.Up ? Cfg.Online : Cfg.Offline, big, (Motion.Part(roll.Start, Motion.FlashMs) - .4f) / .6f);
                 if (roll != null && roll.Rolling) RollText(g, roll, v.Big, BigPx * k, big, tx, line);
                 else Text(g, v.Big, BigPx * k, true, big, tx, line, 300 * k);
                 Text(g, v.Small, SmallPx * k, false, ink, tx + W(v.Big, BigPx * k, true) + 4 * k, line, 100 * k);
+                if (Cfg.Style == 2)
+                    Level(g, tx, line + 4 * k, W(v.Big, BigPx * k, true) + (v.Small == "" ? 0 : 4 * k + W(v.Small, SmallPx * k, false)), k, Filled(v), ink, v.Full ? Cfg.Full : Look.Accent);
             }
             else if (v.Bats.Count == 0 && Voice(v, k) == 0 && !v.NoDots)
                 using (Brush br = new SolidBrush(Look.Accent))
@@ -4971,11 +5027,13 @@ static class Painter
 
     static void DrawBattery(Graphics g, Battery b, float x, float cy, float k, Color ink)
     {
-        using (Pen sep = new Pen(Color.FromArgb(85, ink), Math.Max(1, (float)Math.Round(k)))) g.DrawLine(sep, x, cy - Pick(8, 9.5f, 11) * k, x, cy + Pick(8, 9.5f, 11) * k);
+        if (Cfg.Style != 1) using (Pen sep = new Pen(Color.FromArgb(85, ink), Math.Max(1, (float)Math.Round(k)))) g.DrawLine(sep, x, cy - Pick(8, 9.5f, 11) * k, x, cy + Pick(8, 9.5f, 11) * k);
         Color c = b.Charging || b.Percent < 0 || b.Percent > Cfg.BatteryMid ? ink : b.Percent > Cfg.BatteryLow ? Cfg.Full : Cfg.Offline; // kolor tylko, gdy bateria słaba
 
         BatteryIcon(g, b, x + (Gap + 6.5f * IconScale) * k, cy, k, ink);
-        Text(g, b.Label, BatPx * k, true, c, x + BatTextX * k, cy + BatPx * .36f * k, 80 * k);
+        float line = cy + BatPx * .36f * k - (Cfg.Style == 2 ? 3 * k : 0);
+        Text(g, b.Label, BatPx * k, true, c, x + BatTextX * k, line, 80 * k);
+        if (Cfg.Style == 2 && b.Percent >= 0) Level(g, x + BatTextX * k, line + 4 * k, W(b.Label, BatPx * k, true), k, b.Percent / 100f, ink, LevelColor(b));
     }
 
     static void BatteryIcon(Graphics g, Battery b, float cx, float cy, float k, Color ink)

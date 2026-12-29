@@ -14,6 +14,8 @@ Plik `wersja.txt` zawiera numer i podpis aktualizacji, nie trzeba go pobierać.
 
 Serwer FiveM można wyłączyć w panelu (zakładka Serwer), zostają wtedy baterie i Discord. W zakładce Wygląd da się rozdzielić osoby, baterie i serwer i ustawić każdy kawałek w innym miejscu paska. Widget omija zegar, ikonki paska i pogodę, a rozdzielone kawałki nie nakładają się na siebie. Wielkość ustawia się suwakiem, a widget działa też na pasku z lewej i z prawej.
 
+W zakładce **Wygląd** można wybrać styl na pasku: Czysty, Kapsułki albo Paski.
+
 ## Discord (opcjonalnie)
 
 Awatary osób z Twojego kanału na pasku, obwódka przy mówiącym i ikonki wyciszenia. Po najechaniu lista z przyciskami mikrofonu i słuchawek oraz suwakiem głośności każdej osoby (tylko u Ciebie). Po zamknięciu widgetu Discord cofa zmiany zrobione z widgetu. Każdy korzysta z własnej, darmowej aplikacji Discorda: kroki są w panelu widgetu, w zakładce Discord, pod przyciskiem „Instrukcja”. Pod przyciskiem „Skróty” ustawisz własne klawisze do mikrofonu i słuchawek.
