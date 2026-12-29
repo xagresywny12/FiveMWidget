@@ -23,8 +23,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
-[assembly: System.Reflection.AssemblyVersion("1.7.6.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.7.6.0")]
+[assembly: System.Reflection.AssemblyVersion("1.7.7.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.7.7.0")]
 [assembly: System.Reflection.AssemblyTitle("FiveM Widget")]
 [assembly: System.Reflection.AssemblyProduct("FiveM Widget")]
 
@@ -60,7 +60,7 @@ static class Cfg
     public const string UpdateKey = "<RSAKeyValue><Modulus>3fjCA9fBmMNjMJx/t4Ru/Ix4d5D/4rCWVKEwbdnn5H+UhsDLApmOeEBbZpHOyv+zNA084St/h9ARvddhMmNfDTcLucocvvxppaH/0Uxqlo/L27Atg268TQ7EjI9/WYLmX6VctxUUFXCDgysouIQ67CpayV0LbmXfgDSI7U+1edSFxQ5RggyNjb9GFJLhJRGzJSONEcA8+c+jyO8eYCXvMHTl0SoqfjpvZ9RmLGSTCee/VatJ/M7vP3kKBoe58Q3THhttulsf/gnkO9MTKsxL7Y8u2tOAq2oLFIfflCSVvsHVYzwOdd3IIcKODArKPqqDB0dPtBEtF56rPlwafhA7EyXt266QalZK66fKX6Hj4RBcHJ9nxb8w1aBcYsJbp40MRyuA1FgPcHBibTgNogrCAxlKLeY7HsoMRHJwKIckseMmra1KgmiUw9tp25lMo9u6w5+SZdSbkcz+NLff35z17qYF1rThr8lv9ezeEEDAVrYmuglHyGusCuMdgjaCaZFh</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";          // klucz publiczny autora (klucz-publiczny.txt)
     // lista zmian pokazywana po aktualizacji, do zmiany przy każdej wersji
     public static readonly string[] Changes = {
-        "Skróty klawiszowe do mikrofonu i słuchawek (Discord, „Skróty”)" };
+        "Widget mniej obciąża komputer" };
     public const int ToastSeconds = 15;          // jak długo widać tę listę
     public const int UpdateMinutes = 60;         // co ile sprawdzać aktualizacje
     public static readonly int[] RefreshChoices = { 5, 15, 30, 60, 300 }; // sekundy; pierwsza to „na żywo”
@@ -70,7 +70,7 @@ static class Cfg
     public const int TimeoutMs = 10000;
     public const int FailsBeforeOffline = 3;     // tyle nieudanych prób z rzędu = "offline"
     public const int DefaultPort = 30120;
-    public const int UsbSeconds = 2;             // co ile sprawdzać, czy coś podłączono lub odłączono
+    public const int UsbSeconds = 5;             // co ile sprawdzać, czy coś podłączono lub odłączono
     public const int MouseSeconds = 10;          // szybkie sprawdzanie myszy na odbiorniku 3151 (wykrywa ładowanie)
     public const int ChargeHoldMinutes = 10;     // po tylu minutach bez wzrostu uznajemy, że nie ładuje
     public const int BatterySeconds = 300;       // co ile sprawdzać baterie
@@ -2590,7 +2590,7 @@ class PanelWindow : Form
             }
             Invalidate(); return;
         }
-        if (id == "dckeys") { using (KeysWindow w = new KeysWindow(look, k)) w.ShowDialog(this); Invalidate(); return; }
+        if (id == "dckeys") { using (KeysWindow w = new KeysWindow(look, k)) w.ShowDialog(this); app.KeysChanged(); Invalidate(); return; }
         if (id == "dchelp")
         {
             using (Notice guide = new Notice(look, k, "Jak włączyć Discorda",
@@ -3663,6 +3663,10 @@ static class DcView
     public static int Count { get { int n = 0; foreach (DcUser u in People) if (u.Left == 0) n++; return n; } }
 
     // czy trzeba jeszcze rysować kolejne klatki
+    public static bool Sliding() // trwa wchodzenie albo wychodzenie awatara
+    {
+        return People.Exists(delegate(DcUser u) { return u.Left != 0 || u.Joined != 0 && Environment.TickCount - u.Joined < InMs; });
+    }
     public static bool Moving()
     {
         People.RemoveAll(delegate(DcUser u) { return u.Left != 0 && Environment.TickCount - u.Left >= OutMs; });
@@ -5045,6 +5049,7 @@ static class Obstacles
     static readonly Dictionary<IntPtr, List<Rectangle>> found = new Dictionary<IntPtr, List<Rectangle>>();
     static int busy;
     static bool broken;
+    static int timed;
     static string logged = "";
     const string Token = ", Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35";
 
@@ -5062,6 +5067,7 @@ static class Obstacles
             try
             {
                 bool moved = false;
+                System.Diagnostics.Stopwatch time = System.Diagnostics.Stopwatch.StartNew();
                 foreach (IntPtr bar in bars)
                 {
                     List<Rectangle> now = Scan(bar), old = Of(bar);
@@ -5069,6 +5075,7 @@ static class Obstacles
                     lock (found) found[bar] = now;
                     moved = true;
                 }
+                if (timed < 5) { timed++; Cfg.Log("Czytanie paska: " + time.ElapsedMilliseconds + " ms"); } // kilka pomiarów na start
                 if (moved)
                 {
                     string all = "";
@@ -5630,10 +5637,14 @@ class App : ApplicationContext
         Changed();
         StartVoice(false);
         place.Start();
-        look.Tick += delegate { LookAround(); };
+        look.Tick += delegate
+        {
+            if (!lookSoon && Environment.TickCount - lookedAt < 15000) return; // bez zmiany okna wystarczy raz na jakiś czas
+            LookAround();
+        };
         look.Start();
         keys.Tick += delegate { Shortcuts(); };
-        keys.Start();
+        KeysChanged();
         poll.Start();
         power.Start();
         mouse.Start();
@@ -5759,6 +5770,7 @@ class App : ApplicationContext
         if (ev != 3 && (obj != 0 || !strips.Exists(delegate(Strip s) { return s.Bar == hwnd; }))) return;
         // przez chwilę po zmianie okna sprawdzamy częściej, bo gra najpierw się pojawia, a potem rozciąga na ekran
         fastUntil = Environment.TickCount + 1500;
+        if (ev == 3) lookSoon = true;
         if (place.Interval != Fast) place.Interval = Fast;
         if (Environment.TickCount - lastSync > 40) Sync();
     }
@@ -5801,9 +5813,12 @@ class App : ApplicationContext
             if (s != self && s.Bar == self.Bar && !s.Hidden && s.Rank > self.Rank) taken.Add(s.Where);
     }
     readonly System.Windows.Forms.Timer look = new System.Windows.Forms.Timer { Interval = 3000 };
+    bool lookSoon = true; // zmieniło się aktywne okno: na pasku mogła przybyć albo ubyć ikona
+    int lookedAt;
     void LookAround() // gdzie są ikony paska
     {
         if (!Visible || Native.FullScreenApp()) return;
+        lookSoon = false; lookedAt = Environment.TickCount;
         List<IntPtr> bars = new List<IntPtr>();
         foreach (Strip s in strips) if (!bars.Contains(s.Bar)) bars.Add(s.Bar);
         Obstacles.Refresh(bars.ToArray(), delegate { Post(Sync); });
@@ -5920,10 +5935,17 @@ class App : ApplicationContext
     }
     void VoiceTick()
     {
-        bool more = DcView.Moving();
-        VoiceDraw();
+        bool more = DcView.Moving(), sliding = DcView.Sliding();
+        if (sliding || wasSliding) VoiceDraw(); // ktoś wchodzi albo wychodzi: zmienia się szerokość
+        else // samo pulsowanie obwódki: tylko przerysowanie w miejscu
+        {
+            foreach (Strip s in strips) if (!s.Hidden) s.Render();
+            if (card != null && cardVoice) PaintCard();
+        }
+        wasSliding = sliding;
         if (!more) voiceMotion.Stop();
     }
+    bool wasSliding;
 
     // lista z Discorda: przyciski i suwaki
     readonly System.Windows.Forms.Timer voiceAway = new System.Windows.Forms.Timer { Interval = 120 };
@@ -5942,6 +5964,7 @@ class App : ApplicationContext
     // Skróty tylko podglądamy (nie przejmujemy klawisza), więc w grze działa on nadal jak zwykle.
     readonly System.Windows.Forms.Timer keys = new System.Windows.Forms.Timer { Interval = 30 };
     bool micDown, headDown;
+    public void KeysChanged() { keys.Enabled = Cfg.KeyMic != 0 || Cfg.KeyHead != 0; } // bez skrótów nic nie sprawdzamy
     void Shortcuts()
     {
         bool mic = Hotkeys.Held(Cfg.KeyMic), head = Hotkeys.Held(Cfg.KeyHead);
