@@ -23,8 +23,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
-[assembly: System.Reflection.AssemblyVersion("1.7.3.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.7.3.0")]
+[assembly: System.Reflection.AssemblyVersion("1.7.4.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.7.4.0")]
 [assembly: System.Reflection.AssemblyTitle("FiveM Widget")]
 [assembly: System.Reflection.AssemblyProduct("FiveM Widget")]
 
@@ -60,10 +60,8 @@ static class Cfg
     public const string UpdateKey = "<RSAKeyValue><Modulus>3fjCA9fBmMNjMJx/t4Ru/Ix4d5D/4rCWVKEwbdnn5H+UhsDLApmOeEBbZpHOyv+zNA084St/h9ARvddhMmNfDTcLucocvvxppaH/0Uxqlo/L27Atg268TQ7EjI9/WYLmX6VctxUUFXCDgysouIQ67CpayV0LbmXfgDSI7U+1edSFxQ5RggyNjb9GFJLhJRGzJSONEcA8+c+jyO8eYCXvMHTl0SoqfjpvZ9RmLGSTCee/VatJ/M7vP3kKBoe58Q3THhttulsf/gnkO9MTKsxL7Y8u2tOAq2oLFIfflCSVvsHVYzwOdd3IIcKODArKPqqDB0dPtBEtF56rPlwafhA7EyXt266QalZK66fKX6Hj4RBcHJ9nxb8w1aBcYsJbp40MRyuA1FgPcHBibTgNogrCAxlKLeY7HsoMRHJwKIckseMmra1KgmiUw9tp25lMo9u6w5+SZdSbkcz+NLff35z17qYF1rThr8lv9ezeEEDAVrYmuglHyGusCuMdgjaCaZFh</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";          // klucz publiczny autora (klucz-publiczny.txt)
     // lista zmian pokazywana po aktualizacji, do zmiany przy każdej wersji
     public static readonly string[] Changes = {
-        "Nie grasz na FiveM? Serwer można teraz wyłączyć w panelu",
-        "Zostają wtedy same baterie i Discord",
-        "Osoby, baterie i serwer można rozdzielić (zakładka Wygląd)",
-        "Ręczna aktualizacja pokazuje teraz postęp" };
+        "Widget nie wchodzi już na zegar, ikonki paska ani pogodę",
+        "Rozdzielone kawałki nie nakładają się i przyklejają do siebie" };
     public const int ToastSeconds = 15;          // jak długo widać tę listę
     public const int UpdateMinutes = 60;         // co ile sprawdzać aktualizacje
     public static readonly int[] RefreshChoices = { 5, 15, 30, 60, 300 }; // sekundy; pierwsza to „na żywo”
@@ -4776,6 +4774,92 @@ static class Painter
 }
 
 // Jedno okienko nad jednym paskiem zadań. Każdy ekran z paskiem ma własne.
+// Co już zajmuje miejsce na pasku: Start, przypięte programy, pogoda, ikonki przy zegarze.
+// Windows 11 nie ma dla nich okienek, więc pytamy o przyciski przez ułatwienia dostępu (UI Automation).
+// Biblioteki ładujemy w locie: gdy się nie da, widget działa jak dawniej.
+static class Obstacles
+{
+    static readonly Dictionary<IntPtr, List<Rectangle>> found = new Dictionary<IntPtr, List<Rectangle>>();
+    static int busy;
+    static bool broken;
+    static string logged = "";
+    const string Token = ", Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35";
+
+    public static List<Rectangle> Of(IntPtr bar)
+    {
+        List<Rectangle> l;
+        lock (found) return found.TryGetValue(bar, out l) ? l : new List<Rectangle>();
+    }
+    // w tle, bo odpytanie paska potrafi chwilę potrwać; changed tylko gdy coś się przesunęło
+    public static void Refresh(IntPtr[] bars, MethodInvoker changed)
+    {
+        if (broken || Interlocked.Exchange(ref busy, 1) != 0) return;
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            try
+            {
+                bool moved = false;
+                foreach (IntPtr bar in bars)
+                {
+                    List<Rectangle> now = Scan(bar), old = Of(bar);
+                    if (now.Count == old.Count && now.TrueForAll(old.Contains)) continue;
+                    lock (found) found[bar] = now;
+                    moved = true;
+                }
+                if (moved)
+                {
+                    string all = "";
+                    foreach (IntPtr bar in bars) foreach (Rectangle r in Of(bar)) all += " " + r.X + "+" + r.Width;
+                    if (all != logged) Cfg.Log("Zajęte miejsca na pasku:" + (logged = all));
+                    changed();
+                }
+            }
+            catch (Exception e) { broken = true; Cfg.Log("Nie da się odczytać ikon paska: " + e.Message); }
+            finally { busy = 0; }
+        });
+    }
+    static List<Rectangle> Scan(IntPtr bar)
+    {
+        System.Reflection.Assembly client = System.Reflection.Assembly.Load("UIAutomationClient" + Token), types = System.Reflection.Assembly.Load("UIAutomationTypes" + Token);
+        Type element = client.GetType("System.Windows.Automation.AutomationElement", true), condition = client.GetType("System.Windows.Automation.Condition", true);
+        Type scope = types.GetType("System.Windows.Automation.TreeScope", true);
+        object button = types.GetType("System.Windows.Automation.ControlType", true).GetField("Button").GetValue(null);
+        object root = element.GetMethod("FromHandle").Invoke(null, new object[] { bar });
+        object all = element.GetMethod("FindAll").Invoke(root, new[] { Enum.ToObject(scope, 4), condition.GetField("TrueCondition").GetValue(null) }); // 4 = wszystkie w środku
+        List<Rectangle> r = new List<Rectangle>();
+        Native.RECT rb;
+        if (!Native.GetWindowRect(bar, out rb)) return r;
+        foreach (object e in (System.Collections.IEnumerable)all)
+        {
+            try
+            {
+                object info = element.GetProperty("Current").GetValue(e, null);
+                if (!ReferenceEquals(info.GetType().GetProperty("ControlType").GetValue(info, null), button)) continue;
+                object box = info.GetType().GetProperty("BoundingRectangle").GetValue(info, null);
+                double x = Number(box, "X"), y = Number(box, "Y"), w = Number(box, "Width"), h = Number(box, "Height");
+                if (!(w > 0 && h > 0 && w < (rb.R - rb.L) / 3 && x >= rb.L && x + w <= rb.R && y < rb.B && y + h > rb.T)) continue;
+                r.Add(new Rectangle((int)x, rb.T, (int)Math.Ceiling(w), rb.B - rb.T));
+            }
+            catch (System.Reflection.TargetInvocationException) { } // ikona zniknęła w trakcie
+        }
+        return r;
+    }
+    static double Number(object o, string name) { return (double)o.GetType().GetProperty(name).GetValue(o, null); }
+
+    // Najbliższe wolne miejsce na kawałek o szerokości w, w przedziale [min, max] dla lewej krawędzi.
+    // Tuż obok czegoś (do snap pikseli) przykleja się do tego. Gdy nigdzie się nie mieści, zostaje tam, gdzie chciał.
+    public static int Fit(int want, int w, int min, int max, List<Rectangle> taken, int gap, int snap)
+    {
+        Predicate<int> free = delegate(int x) { return !taken.Exists(delegate(Rectangle t) { return x < t.Right + gap && x + w + gap > t.Left; }); };
+        bool ok = free(want);
+        int best = want, dist = ok ? snap + 1 : int.MaxValue;
+        foreach (Rectangle t in taken)
+            foreach (int x in new[] { t.Left - gap - w, t.Right + gap })
+                if (x >= min && x <= max && Math.Abs(x - want) < dist && free(x)) { best = x; dist = Math.Abs(x - want); }
+        return best;
+    }
+}
+
 class Strip : Form
 {
     readonly App app;
@@ -4786,9 +4870,12 @@ class Strip : Form
     bool empty;                 // kawałek nie ma teraz czego pokazać
     readonly System.Windows.Forms.Timer rest = new System.Windows.Forms.Timer { Interval = 350 }; // karta po chwili postoju myszy
     public bool Hidden { get { return hidden || !ready; } }
+    public Rectangle Where { get { return last; } }
     bool hover, light, hidden, dragging, moved, ready;
     int dragX, dragOffset, minOffset, maxOffset;
     Rectangle last;
+    int edge;               // prawa granica: stąd liczy się przesunięcie
+    public int Rank { get { return dragging ? 0 : Part == 2 ? 3 : Part == 1 ? 2 : 1; } } // kto komu ustępuje: przeciągany wszystkim
     float k = 1;
 
     public Strip(App a, IntPtr bar, bool main, int part)
@@ -4857,9 +4944,12 @@ class Strip : Form
 
         int h = rb.B - rb.T, gap = (int)(Cfg.GapPx * dpi);
         maxOffset = Math.Max(0, right - w - gap - rb.L);
-        minOffset = Main ? 0 : -(rb.R - right); // na dodatkowym ekranie można dosunąć do krawędzi
+        minOffset = 0; // nigdy na zegar
         int off = Math.Max(minOffset, Math.Min(Offset, maxOffset));
-        Rectangle r = new Rectangle(right - w - gap - off, rb.T, w, h);
+        List<Rectangle> taken = new List<Rectangle>(Obstacles.Of(Bar));
+        app.Neighbours(this, taken); // inne kawałki widgetu, którym ten ustępuje
+        edge = right - gap;
+        Rectangle r = new Rectangle(Obstacles.Fit(edge - w - off, w, rb.L, edge - w, taken, (int)(4 * dpi), (int)(12 * dpi)), rb.T, w, h);
 
         bool l = app.LightTaskbar();
         if (r != last || l != light || dpi != k) { last = r; light = l; k = dpi; Render(); }
@@ -4920,7 +5010,8 @@ class Strip : Form
         if (e.Button == MouseButtons.Left)
         {
             dragging = false;
-            if (moved) Cfg.Save(); else app.Click(this, Spot, k, light, overVoice);
+            if (moved) { Offset = edge - last.Width - last.X; Cfg.Save(); Reposition(); } // zapamiętujemy to miejsce, które widać
+            else app.Click(this, Spot, k, light, overVoice);
         }
         else if (e.Button == MouseButtons.Right)
         {
@@ -5255,6 +5346,8 @@ class App : ApplicationContext
         Changed();
         StartVoice(false);
         place.Start();
+        look.Tick += delegate { LookAround(); };
+        look.Start();
         poll.Start();
         power.Start();
         mouse.Start();
@@ -5416,6 +5509,20 @@ class App : ApplicationContext
 
     // ---- okienka: po jednym na każdy pasek zadań ----
     bool syncing;
+    public void Neighbours(Strip self, List<Rectangle> taken)
+    {
+        foreach (Strip s in strips)
+            if (s != self && s.Bar == self.Bar && !s.Hidden && s.Rank > self.Rank) taken.Add(s.Where);
+    }
+    readonly System.Windows.Forms.Timer look = new System.Windows.Forms.Timer { Interval = 3000 };
+    void LookAround() // gdzie są ikony paska
+    {
+        if (!Visible || Native.FullScreenApp()) return;
+        List<IntPtr> bars = new List<IntPtr>();
+        foreach (Strip s in strips) if (!bars.Contains(s.Bar)) bars.Add(s.Bar);
+        Obstacles.Refresh(bars.ToArray(), delegate { Post(Sync); });
+    }
+
     void Sync()
     {
         if (syncing) return; // tworzenie okna potrafi wywołać Sync ponownie
@@ -5443,7 +5550,9 @@ class App : ApplicationContext
                         changed = true;
                     }
             if (changed) HookBars();
-            foreach (Strip s in strips) s.Reposition();
+            List<Strip> order = new List<Strip>(strips);
+            order.Sort(delegate(Strip a, Strip c) { return c.Rank - a.Rank; });
+            foreach (Strip s in order) s.Reposition();
 
             // w grze nic nie pobieramy (chyba że włączono „Odświeżaj też w grze”); po powrocie odświeżamy, jeśli dane są stare
             bool vis = Visible;
