@@ -23,8 +23,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
-[assembly: System.Reflection.AssemblyVersion("1.7.5.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.7.5.0")]
+[assembly: System.Reflection.AssemblyVersion("1.7.6.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.7.6.0")]
 [assembly: System.Reflection.AssemblyTitle("FiveM Widget")]
 [assembly: System.Reflection.AssemblyProduct("FiveM Widget")]
 
@@ -60,8 +60,7 @@ static class Cfg
     public const string UpdateKey = "<RSAKeyValue><Modulus>3fjCA9fBmMNjMJx/t4Ru/Ix4d5D/4rCWVKEwbdnn5H+UhsDLApmOeEBbZpHOyv+zNA084St/h9ARvddhMmNfDTcLucocvvxppaH/0Uxqlo/L27Atg268TQ7EjI9/WYLmX6VctxUUFXCDgysouIQ67CpayV0LbmXfgDSI7U+1edSFxQ5RggyNjb9GFJLhJRGzJSONEcA8+c+jyO8eYCXvMHTl0SoqfjpvZ9RmLGSTCee/VatJ/M7vP3kKBoe58Q3THhttulsf/gnkO9MTKsxL7Y8u2tOAq2oLFIfflCSVvsHVYzwOdd3IIcKODArKPqqDB0dPtBEtF56rPlwafhA7EyXt266QalZK66fKX6Hj4RBcHJ9nxb8w1aBcYsJbp40MRyuA1FgPcHBibTgNogrCAxlKLeY7HsoMRHJwKIckseMmra1KgmiUw9tp25lMo9u6w5+SZdSbkcz+NLff35z17qYF1rThr8lv9ezeEEDAVrYmuglHyGusCuMdgjaCaZFh</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";          // klucz publiczny autora (klucz-publiczny.txt)
     // lista zmian pokazywana po aktualizacji, do zmiany przy każdej wersji
     public static readonly string[] Changes = {
-        "Suwak wielkości widgetu (zakładka Wygląd)",
-        "Widget działa też na pasku zadań z lewej i z prawej" };
+        "Skróty klawiszowe do mikrofonu i słuchawek (Discord, „Skróty”)" };
     public const int ToastSeconds = 15;          // jak długo widać tę listę
     public const int UpdateMinutes = 60;         // co ile sprawdzać aktualizacje
     public static readonly int[] RefreshChoices = { 5, 15, 30, 60, 300 }; // sekundy; pierwsza to „na żywo”
@@ -99,6 +98,7 @@ static class Cfg
     public static bool Animate = true;           // krótkie animacje przy zmianach
     public static int Zoom = 100;                // wielkość w procentach (100 = jak zegar Windows)
     public const int ZoomMin = 80, ZoomMax = 140;
+    public static int KeyMic = 0, KeyHead = 0;   // skróty: kod klawisza + Hotkeys.Ctrl/Shift/Alt, 0 = brak
     public static bool AllScreens = true;
     public static bool Split = false;            // osoby, baterie i serwer jako osobne kawałki paska
     public const int Auto = int.MinValue;        // kawałek jeszcze nieprzeciągnięty: stoi obok pozostałych
@@ -126,6 +126,8 @@ static class Cfg
                 string k = line.Substring(0, i).Trim(), v = line.Substring(i + 1).Trim();
                 if (k == "serwer") Server = Fetcher.Normalize(v) ?? "";
                 if (k == "nazwa") Name = v;
+                if (k == "skrot_mikrofon") int.TryParse(v, out KeyMic);
+                if (k == "skrot_sluchawki") int.TryParse(v, out KeyHead);
                 if (k == "rozdzielone") Split = v == "1";
                 if (k == "miejsca")
                 {
@@ -169,7 +171,7 @@ static class Cfg
             Directory.CreateDirectory(Dir);
             List<string> warned = new List<string>();
             foreach (KeyValuePair<string, int> w in Warned) warned.Add(w.Key + ":" + w.Value);
-            File.WriteAllLines(Path.Combine(Dir, "ustawienia.txt"), new[] { "premium=" + PremiumCode, "animacje=" + (Animate ? 1 : 0), "slaba_bateria=" + (WarnLow ? 1 : 0), "powiadomiono=" + string.Join("|", warned.ToArray()), "serwer=" + Server, "nazwa=" + Name, "rozdzielone=" + (Split ? 1 : 0), "miejsca=" + string.Join(",", Array.ConvertAll(Places, delegate(int n) { return n == Auto ? "" : n.ToString(); })), "pokaz_serwer=" + (ShowServer ? 1 : 0), "baterie=" + (ShowBatteries ? 1 : 0), "ukryte_baterie=" + string.Join("|", HiddenBatteries.ToArray()), "ostatni_poziom=" + level, "rozmiar=" + (Zoom > 125 ? 2 : Zoom > 108 ? 1 : 0), "wielkosc=" + Zoom, "wszystkie_ekrany=" + (AllScreens ? 1 : 0), "odswiezanie=" + Refresh, "czcionka=" + Face, "autostart_ustawiony=" + (AutostartSet ? 1 : 0), "aktualizuj=" + (AutoUpdate ? 1 : 0), "pomin_wersje=" + SkipVersion, "odswiezaj_w_grze=" + (InGame ? 1 : 0), "przesuniecie2=" + Offset2, "przesuniecie=" + Offset });
+            File.WriteAllLines(Path.Combine(Dir, "ustawienia.txt"), new[] { "premium=" + PremiumCode, "animacje=" + (Animate ? 1 : 0), "slaba_bateria=" + (WarnLow ? 1 : 0), "powiadomiono=" + string.Join("|", warned.ToArray()), "serwer=" + Server, "nazwa=" + Name, "rozdzielone=" + (Split ? 1 : 0), "miejsca=" + string.Join(",", Array.ConvertAll(Places, delegate(int n) { return n == Auto ? "" : n.ToString(); })), "pokaz_serwer=" + (ShowServer ? 1 : 0), "baterie=" + (ShowBatteries ? 1 : 0), "ukryte_baterie=" + string.Join("|", HiddenBatteries.ToArray()), "ostatni_poziom=" + level, "rozmiar=" + (Zoom > 125 ? 2 : Zoom > 108 ? 1 : 0), "wielkosc=" + Zoom, "skrot_mikrofon=" + KeyMic, "skrot_sluchawki=" + KeyHead, "wszystkie_ekrany=" + (AllScreens ? 1 : 0), "odswiezanie=" + Refresh, "czcionka=" + Face, "autostart_ustawiony=" + (AutostartSet ? 1 : 0), "aktualizuj=" + (AutoUpdate ? 1 : 0), "pomin_wersje=" + SkipVersion, "odswiezaj_w_grze=" + (InGame ? 1 : 0), "przesuniecie2=" + Offset2, "przesuniecie=" + Offset });
         }
         catch (Exception e) { Log(e); }
     }
@@ -2588,6 +2590,7 @@ class PanelWindow : Form
             }
             Invalidate(); return;
         }
+        if (id == "dckeys") { using (KeysWindow w = new KeysWindow(look, k)) w.ShowDialog(this); Invalidate(); return; }
         if (id == "dchelp")
         {
             using (Notice guide = new Notice(look, k, "Jak włączyć Discorda",
@@ -2845,7 +2848,8 @@ class PanelWindow : Form
             Hit(g, new RectangleF(dcSecret.Left, dcSecret.Top, dcSecret.Width, dcSecret.Height), "f3");
             float bx = Button(g, "Połącz", "dcgo", left, 364, true);
             float gx = Button(g, "Otwórz stronę Discorda", "dcpage", bx, 364, false);
-            Button(g, "Instrukcja", "dchelp", gx, 364, false);
+            float ix = Button(g, "Instrukcja", "dchelp", gx, 364, false);
+            Button(g, "Skróty", "dckeys", ix, 364, false);
             T(g, DcView.Status == "" ? "Niepołączony" : DcView.Status, 12.5f, false, look.Dim, R(left - 2, 408, right - left, 24), Mid);
             using (Pen p = new Pen(look.Line, Math.Max(1, k))) g.DrawLine(p, left * k, 434 * k, right * k, 434 * k);
             T(g, "Pokazuj kanał głosowy na pasku", 14, false, look.Ink, R(left - 2, 442, 300, 34), Mid);
@@ -3036,6 +3040,125 @@ class Notice : Form
     {
         base.WndProc(ref m);
         if (m.Msg == 0x84 && m.Result.ToInt64() == 1) m.Result = new IntPtr(2); // przeciąganie okna za tło
+    }
+}
+
+// Skróty klawiszowe: zapis, nazwy i sprawdzanie, czy są wciśnięte.
+static class Hotkeys
+{
+    public const int Ctrl = 0x100, Shift = 0x200, Alt = 0x400;
+    public static bool Setting; // trwa ustawianie, skróty nie działają
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+    public static bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+    public static int Mods() { return (Down(17) ? Ctrl : 0) | (Down(16) ? Shift : 0) | (Down(18) ? Alt : 0); }
+    public static bool Held(int key) { return key != 0 && Down(key & 0xFF) && (Mods() & key & 0x700) == (key & 0x700); }
+    public static bool Usable(int vk) // bez lewego i prawego przycisku myszy i bez samych Ctrl, Shift, Alt, Windows
+    {
+        return vk > 3 && !(vk >= 16 && vk <= 18) && vk != 0x5B && vk != 0x5C && !(vk >= 0xA0 && vk <= 0xA5);
+    }
+    public static string Label(int key)
+    {
+        if (key == 0) return "Brak";
+        int vk = key & 0xFF, at = Array.IndexOf(new[] { 4, 5, 6, 186, 187, 188, 189, 190, 191, 192, 219, 220, 221, 222 }, vk);
+        string n = at >= 0 ? new[] { "Środkowy myszy", "Boczny myszy 1", "Boczny myszy 2", ";", "=", ",", "-", ".", "/", "`", "[", "\\", "]", "'" }[at]
+            : vk >= 48 && vk <= 57 ? ((char)vk).ToString() : vk >= 96 && vk <= 105 ? "Num " + (vk - 96) : ((Keys)vk).ToString();
+        return ((key & Ctrl) != 0 ? "Ctrl + " : "") + ((key & Shift) != 0 ? "Shift + " : "") + ((key & Alt) != 0 ? "Alt + " : "") + n;
+    }
+}
+
+class KeysWindow : Form
+{
+    readonly Look look; readonly float k;
+    readonly FlatButton[] set = new FlatButton[2];
+    readonly System.Windows.Forms.Timer listen = new System.Windows.Forms.Timer { Interval = 30 };
+    readonly bool[] was = new bool[256]; // wciśnięte już wcześniej: czekamy, aż zostaną puszczone
+    int which = -1;
+    bool framed;
+    int S(float v) { return (int)Math.Round(v * k); }
+
+    public KeysWindow(Look l, float scale)
+    {
+        look = l; k = scale;
+        AppIcon.Set(this);
+        Text = "Skróty";
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.CenterParent;
+        ShowInTaskbar = false; TopMost = true; DoubleBuffered = true; KeyPreview = true;
+        BackColor = l.Back;
+        ClientSize = new Size(S(420), S(304));
+        for (int i = 0; i < 2; i++)
+        {
+            int n = i;
+            set[i] = new FlatButton(look, k, Hotkeys.Label(i == 0 ? Cfg.KeyMic : Cfg.KeyHead), false);
+            set[i].SetBounds(S(188), S(70 + 50 * i), S(212), S(38));
+            set[i].Click += delegate { Listen(n); };
+            Controls.Add(set[i]);
+        }
+        FlatButton ok = new FlatButton(look, k, "Gotowe", true) { DialogResult = DialogResult.OK };
+        ok.SetBounds(S(302), S(250), S(98), S(36));
+        Controls.Add(ok);
+        AcceptButton = CancelButton = ok;
+        listen.Tick += delegate { Poll(); };
+    }
+    void Listen(int n)
+    {
+        Stop();
+        which = n; Hotkeys.Setting = true;
+        set[n].Text = "Naciśnij klawisz…"; set[n].Invalidate();
+        for (int i = 0; i < 256; i++) was[i] = Hotkeys.Down(i);
+        ActiveControl = null;
+        listen.Start();
+    }
+    void Poll()
+    {
+        for (int vk = 4; vk < 255; vk++)
+        {
+            bool down = Hotkeys.Down(vk);
+            if (!down) { was[vk] = false; continue; }
+            if (was[vk] || !Hotkeys.Usable(vk)) continue;
+            if (vk == 27) Stop();                                   // Esc: bez zmian
+            else Take(vk == 8 || vk == 46 ? 0 : vk | Hotkeys.Mods()); // Backspace i Delete czyszczą
+            return;
+        }
+    }
+    void Take(int key)
+    {
+        if (which == 0) { Cfg.KeyMic = key; if (key != 0 && Cfg.KeyHead == key) Cfg.KeyHead = 0; }
+        else { Cfg.KeyHead = key; if (key != 0 && Cfg.KeyMic == key) Cfg.KeyMic = 0; }
+        Cfg.Save();
+        Stop();
+    }
+    void Stop()
+    {
+        listen.Stop(); which = -1; Hotkeys.Setting = false;
+        for (int i = 0; i < 2; i++) { set[i].Text = Hotkeys.Label(i == 0 ? Cfg.KeyMic : Cfg.KeyHead); set[i].Invalidate(); }
+    }
+    protected override bool ProcessCmdKey(ref Message m, Keys key) { return which >= 0 || base.ProcessCmdKey(ref m, key); }
+    protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); if (which >= 0) Stop(); }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); framed = Native.RoundCorners(Handle, look.Line); }
+    protected override void OnFormClosed(FormClosedEventArgs e) { Stop(); listen.Dispose(); base.OnFormClosed(e); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        if (!framed) using (Pen p = new Pen(look.Line)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        using (Font head = new Font("Segoe UI Semibold", 16 * k, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (Font body = new Font("Segoe UI", 13.5f * k, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (Font small = new Font("Segoe UI", 12 * k, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (Brush ink = new SolidBrush(look.Ink))
+        using (Brush dim = new SolidBrush(look.Dim))
+        {
+            g.DrawString("Skróty w Discordzie", head, ink, S(18), S(22));
+            g.DrawString("Mikrofon", body, ink, S(18), S(79));
+            g.DrawString("Słuchawki i mikrofon", body, ink, S(18), S(129));
+            g.DrawString("Kliknij pole i naciśnij klawisz albo boczny przycisk myszy. Można z Ctrl, Shift lub Alt. Backspace usuwa, Esc anuluje.\n\n" +
+                "Klawisz działa też normalnie w grze, więc wybierz taki, którego nie używasz.", small, dim, new RectangleF(S(18), S(170), S(384), S(74)));
+        }
+    }
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        if (m.Msg == 0x84 && m.Result.ToInt64() == 1) m.Result = new IntPtr(2);
     }
 }
 
@@ -5509,6 +5632,8 @@ class App : ApplicationContext
         place.Start();
         look.Tick += delegate { LookAround(); };
         look.Start();
+        keys.Tick += delegate { Shortcuts(); };
+        keys.Start();
         poll.Start();
         power.Start();
         mouse.Start();
@@ -5804,19 +5929,42 @@ class App : ApplicationContext
     readonly System.Windows.Forms.Timer voiceAway = new System.Windows.Forms.Timer { Interval = 120 };
     int awayTicks, sentAt;
     bool? micBeforeDeaf; // stan mikrofonu sprzed wyciszenia słuchawek z widgetu
+    void ToggleMic() // jak w Discordzie: przy wyłączonych słuchawkach mikrofon włącza jedno i drugie
+    {
+        micBeforeDeaf = null;
+        voiceLink.Mute(DcView.SelfDeaf ? false : !DcView.SelfMute, false);
+    }
+    void ToggleHead()
+    {
+        if (!DcView.SelfDeaf) { micBeforeDeaf = DcView.SelfMute; voiceLink.Mute(true, true); } // słuchawki wyciszają też mikrofon
+        else { voiceLink.Mute(micBeforeDeaf ?? DcView.SelfMute, false); micBeforeDeaf = null; } // wraca to, co było
+    }
+    // Skróty tylko podglądamy (nie przejmujemy klawisza), więc w grze działa on nadal jak zwykle.
+    readonly System.Windows.Forms.Timer keys = new System.Windows.Forms.Timer { Interval = 30 };
+    bool micDown, headDown;
+    void Shortcuts()
+    {
+        bool mic = Hotkeys.Held(Cfg.KeyMic), head = Hotkeys.Held(Cfg.KeyHead);
+        if (mic && head) // „M” i „Ctrl+M” naraz: liczy się dokładniejszy
+        {
+            if (Cfg.KeyMic >> 8 > 0 && Cfg.KeyHead >> 8 == 0) head = false;
+            if (Cfg.KeyHead >> 8 > 0 && Cfg.KeyMic >> 8 == 0) mic = false;
+        }
+        if (voiceLink != null && DcView.CanControl && !Hotkeys.Setting)
+        {
+            if (mic && !micDown) ToggleMic();
+            if (head && !headDown) ToggleHead();
+        }
+        micDown = mic; headDown = head;
+    }
     void VoiceMouse()
     {
         card.Pressed = delegate(PointF p)
         {
             string hit = state.At(p);
             if (voiceLink == null || hit == "") return;
-            if (hit == "mic") // jak w Discordzie: przy wyłączonych słuchawkach mikrofon włącza jedno i drugie
-                { micBeforeDeaf = null; voiceLink.Mute(DcView.SelfDeaf ? false : !DcView.SelfMute, false); }
-            else if (hit == "head")
-            {
-                if (!DcView.SelfDeaf) { micBeforeDeaf = DcView.SelfMute; voiceLink.Mute(true, true); } // słuchawki wyciszają też mikrofon
-                else { voiceLink.Mute(micBeforeDeaf ?? DcView.SelfMute, false); micBeforeDeaf = null; } // wraca to, co było
-            }
+            if (hit == "mic") ToggleMic();
+            else if (hit == "head") ToggleHead();
             else { DcView.Dragged = hit.Substring(1); SetVolume(p, true); }
         };
         card.Moved = delegate(PointF p)
