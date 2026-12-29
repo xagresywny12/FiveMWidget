@@ -23,8 +23,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
-[assembly: System.Reflection.AssemblyVersion("1.7.4.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.7.4.0")]
+[assembly: System.Reflection.AssemblyVersion("1.7.5.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.7.5.0")]
 [assembly: System.Reflection.AssemblyTitle("FiveM Widget")]
 [assembly: System.Reflection.AssemblyProduct("FiveM Widget")]
 
@@ -60,8 +60,8 @@ static class Cfg
     public const string UpdateKey = "<RSAKeyValue><Modulus>3fjCA9fBmMNjMJx/t4Ru/Ix4d5D/4rCWVKEwbdnn5H+UhsDLApmOeEBbZpHOyv+zNA084St/h9ARvddhMmNfDTcLucocvvxppaH/0Uxqlo/L27Atg268TQ7EjI9/WYLmX6VctxUUFXCDgysouIQ67CpayV0LbmXfgDSI7U+1edSFxQ5RggyNjb9GFJLhJRGzJSONEcA8+c+jyO8eYCXvMHTl0SoqfjpvZ9RmLGSTCee/VatJ/M7vP3kKBoe58Q3THhttulsf/gnkO9MTKsxL7Y8u2tOAq2oLFIfflCSVvsHVYzwOdd3IIcKODArKPqqDB0dPtBEtF56rPlwafhA7EyXt266QalZK66fKX6Hj4RBcHJ9nxb8w1aBcYsJbp40MRyuA1FgPcHBibTgNogrCAxlKLeY7HsoMRHJwKIckseMmra1KgmiUw9tp25lMo9u6w5+SZdSbkcz+NLff35z17qYF1rThr8lv9ezeEEDAVrYmuglHyGusCuMdgjaCaZFh</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";          // klucz publiczny autora (klucz-publiczny.txt)
     // lista zmian pokazywana po aktualizacji, do zmiany przy każdej wersji
     public static readonly string[] Changes = {
-        "Widget nie wchodzi już na zegar, ikonki paska ani pogodę",
-        "Rozdzielone kawałki nie nakładają się i przyklejają do siebie" };
+        "Suwak wielkości widgetu (zakładka Wygląd)",
+        "Widget działa też na pasku zadań z lewej i z prawej" };
     public const int ToastSeconds = 15;          // jak długo widać tę listę
     public const int UpdateMinutes = 60;         // co ile sprawdzać aktualizacje
     public static readonly int[] RefreshChoices = { 5, 15, 30, 60, 300 }; // sekundy; pierwsza to „na żywo”
@@ -97,7 +97,8 @@ static class Cfg
     public static readonly int[] WarnAt = { 20, 10 }; // procenty, od największego
     public static Dictionary<string, int> Warned = new Dictionary<string, int>(); // o jakim progu już powiadomiliśmy
     public static bool Animate = true;           // krótkie animacje przy zmianach
-    public static int Size = 0;                  // 0 mały, 1 średni, 2 duży
+    public static int Zoom = 100;                // wielkość w procentach (100 = jak zegar Windows)
+    public const int ZoomMin = 80, ZoomMax = 140;
     public static bool AllScreens = true;
     public static bool Split = false;            // osoby, baterie i serwer jako osobne kawałki paska
     public const int Auto = int.MinValue;        // kawałek jeszcze nieprzeciągnięty: stoi obok pozostałych
@@ -144,7 +145,8 @@ static class Cfg
                         int c = one.LastIndexOf(':'), p;
                         if (c > 0 && int.TryParse(one.Substring(c + 1), out p)) Warned[one.Substring(0, c)] = p;
                     }
-                if (k == "rozmiar") { int.TryParse(v, out Size); Size = Math.Max(0, Math.Min(2, Size)); }
+                if (k == "rozmiar") { int old; int.TryParse(v, out old); Zoom = old == 2 ? 133 : old == 1 ? 117 : 100; } // stare ustawienie: mały, średni, duży
+                if (k == "wielkosc") { int z; if (int.TryParse(v, out z)) Zoom = Math.Max(ZoomMin, Math.Min(ZoomMax, z)); }
                 if (k == "wszystkie_ekrany") AllScreens = v != "0";
                 int face, every;
                 if (k == "odswiezanie" && int.TryParse(v, out every) && Array.IndexOf(RefreshChoices, every) >= 0) Refresh = every;
@@ -167,7 +169,7 @@ static class Cfg
             Directory.CreateDirectory(Dir);
             List<string> warned = new List<string>();
             foreach (KeyValuePair<string, int> w in Warned) warned.Add(w.Key + ":" + w.Value);
-            File.WriteAllLines(Path.Combine(Dir, "ustawienia.txt"), new[] { "premium=" + PremiumCode, "animacje=" + (Animate ? 1 : 0), "slaba_bateria=" + (WarnLow ? 1 : 0), "powiadomiono=" + string.Join("|", warned.ToArray()), "serwer=" + Server, "nazwa=" + Name, "rozdzielone=" + (Split ? 1 : 0), "miejsca=" + string.Join(",", Array.ConvertAll(Places, delegate(int n) { return n == Auto ? "" : n.ToString(); })), "pokaz_serwer=" + (ShowServer ? 1 : 0), "baterie=" + (ShowBatteries ? 1 : 0), "ukryte_baterie=" + string.Join("|", HiddenBatteries.ToArray()), "ostatni_poziom=" + level, "rozmiar=" + Size, "wszystkie_ekrany=" + (AllScreens ? 1 : 0), "odswiezanie=" + Refresh, "czcionka=" + Face, "autostart_ustawiony=" + (AutostartSet ? 1 : 0), "aktualizuj=" + (AutoUpdate ? 1 : 0), "pomin_wersje=" + SkipVersion, "odswiezaj_w_grze=" + (InGame ? 1 : 0), "przesuniecie2=" + Offset2, "przesuniecie=" + Offset });
+            File.WriteAllLines(Path.Combine(Dir, "ustawienia.txt"), new[] { "premium=" + PremiumCode, "animacje=" + (Animate ? 1 : 0), "slaba_bateria=" + (WarnLow ? 1 : 0), "powiadomiono=" + string.Join("|", warned.ToArray()), "serwer=" + Server, "nazwa=" + Name, "rozdzielone=" + (Split ? 1 : 0), "miejsca=" + string.Join(",", Array.ConvertAll(Places, delegate(int n) { return n == Auto ? "" : n.ToString(); })), "pokaz_serwer=" + (ShowServer ? 1 : 0), "baterie=" + (ShowBatteries ? 1 : 0), "ukryte_baterie=" + string.Join("|", HiddenBatteries.ToArray()), "ostatni_poziom=" + level, "rozmiar=" + (Zoom > 125 ? 2 : Zoom > 108 ? 1 : 0), "wielkosc=" + Zoom, "wszystkie_ekrany=" + (AllScreens ? 1 : 0), "odswiezanie=" + Refresh, "czcionka=" + Face, "autostart_ustawiony=" + (AutostartSet ? 1 : 0), "aktualizuj=" + (AutoUpdate ? 1 : 0), "pomin_wersje=" + SkipVersion, "odswiezaj_w_grze=" + (InGame ? 1 : 0), "przesuniecie2=" + Offset2, "przesuniecie=" + Offset });
         }
         catch (Exception e) { Log(e); }
     }
@@ -2317,7 +2319,7 @@ class View
     }
     public string Sign()
     {
-        string t = Cfg.Size + "|" + Cfg.Face + "|" + Big + "|" + Small + "|" + Off + Wait + Full + NoServer;
+        string t = Cfg.Zoom + "|" + Cfg.Face + "|" + Big + "|" + Small + "|" + Off + Wait + Full + NoServer;
         foreach (Battery b in Bats) t += "|" + b.Kind + b.Percent + b.Charging;
         return t;
     }
@@ -2487,7 +2489,7 @@ class PanelRow { public string Icon = "", Name = "", Note = "", Act = "", ActLab
 class PanelWindow : Form
 {
     const int Wide = 780, High = 540, Nav = 210, Head = 138, Pad = 26;
-    static readonly string[] Tabs = { "Serwer", "Wygląd", "Baterie", "System", "Discord" }, TabIcons = { "server", "size", "battery", "power", "voice" }, Sizes = { "Mały", "Średni", "Duży" }, Paces = { "Na żywo", "15 s", "30 s", "1 min", "5 min" };
+    static readonly string[] Tabs = { "Serwer", "Wygląd", "Baterie", "System", "Discord" }, TabIcons = { "server", "size", "battery", "power", "voice" }, Paces = { "Na żywo", "15 s", "30 s", "1 min", "5 min" };
     static readonly StringFormat Mid = new StringFormat(StringFormatFlags.NoWrap) { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter };
     static readonly StringFormat MidCenter = new StringFormat(StringFormatFlags.NoWrap) { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Center };
     static readonly StringFormat MidRight = new StringFormat(StringFormatFlags.NoWrap) { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Far };
@@ -2498,6 +2500,19 @@ class PanelWindow : Form
     readonly List<KeyValuePair<RectangleF, string>> hits = new List<KeyValuePair<RectangleF, string>>();
     List<PanelRow> rows = new List<PanelRow>();
     string hot = "", focus = "", error = "";    // focus: element wybrany klawiaturą
+    RectangleF slider;                          // tor suwaka wielkości
+    bool sliding;
+    void Zoom(int z)
+    {
+        z = Math.Max(Cfg.ZoomMin, Math.Min(Cfg.ZoomMax, z));
+        if (z != Cfg.Zoom) { Cfg.Zoom = z; app.PanelAction("size"); }
+        Invalidate();
+    }
+    void Slid(float x)
+    {
+        int z = Cfg.ZoomMin + (int)Math.Round((x - slider.Left) / slider.Width * (Cfg.ZoomMax - Cfg.ZoomMin));
+        Zoom(Math.Abs(z - 100) <= 2 ? 100 : z); // lekko „łapie” na domyślnym
+    }
     bool framed;
     readonly Dictionary<string, Glide> glides = new Dictionary<string, Glide>();
     readonly System.Windows.Forms.Timer motion = new System.Windows.Forms.Timer { Interval = Motion.Frame };
@@ -2557,7 +2572,7 @@ class PanelWindow : Form
 
     void Do(string id)
     {
-        if (id == "") return;
+        if (id == "" || id == "z") return;
         if (id == "save") { SaveServer(); Invalidate(); return; }
         if (id == "srvoff" || id == "srvon") { app.PanelAction(id); ShowTab(0); return; }
         if (id == "dcgo")
@@ -2596,7 +2611,6 @@ class PanelWindow : Form
             if (n == Faces.Custom && (!Faces.HasCustom || Cfg.Face == Faces.Custom)) app.PickCustomFont();
             else { Cfg.Face = n; Cfg.Save(); app.PanelAction("size"); }
         }
-        else if (c == 's') { Cfg.Size = n; Cfg.Save(); app.PanelAction("size"); }
         else if (c == 'm') { DcStore.Max = new[] { 3, 5, 8 }[n]; DcStore.Save(); app.PanelAction("size"); }
         else if (id == "exit") { Close(); return; }
         else if (id == "low") { hot = focus = ""; WindowState = FormWindowState.Minimized; return; }
@@ -2617,20 +2631,27 @@ class PanelWindow : Form
     }
 
     string At(PointF p) { for (int i = hits.Count - 1; i >= 0; i--) if (hits[i].Key.Contains(p)) return hits[i].Value; return ""; }
-    protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); Hot(At(e.Location)); }
+    protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); if (sliding) Slid(e.X); else Hot(At(e.Location)); }
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button == MouseButtons.Left && At(e.Location) == "z") { sliding = true; Capture = true; Slid(e.X); }
+    }
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); Hot(""); }
     void Hot(string id) { if (id == hot) return; hot = id; Cursor = id == "" ? Cursors.Default : Cursors.Hand; Invalidate(); }
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
         if (e.Button != MouseButtons.Left) return;
+        if (sliding) { sliding = false; Cfg.Save(); Invalidate(); return; }
         string id = At(e.Location);
-        if (id != "") { focus = ""; ActiveControl = null; Do(id); }
+        if (id != "" && id != "z") { focus = ""; ActiveControl = null; Do(id); }
     }
     protected override bool ProcessCmdKey(ref Message m, Keys key)
     {
         bool typing = focus.Length == 2 && focus[0] == 'f';
         if (key == Keys.Escape) { Close(); return true; }
+        if (focus == "z" && (key == Keys.Left || key == Keys.Right)) { Zoom(Cfg.Zoom + (key == Keys.Left ? -5 : 5)); Cfg.Save(); return true; }
         if (key == Keys.Tab || key == (Keys.Tab | Keys.Shift))
         {
             int i = hits.FindIndex(delegate(KeyValuePair<RectangleF, string> h) { return h.Value == focus; });
@@ -2848,18 +2869,17 @@ class PanelWindow : Form
         y = 190;
         if (tab == 1)
         {
-            Row(g, left, right, y, 62, "Rozmiar", "Zmianę od razu widać w podglądzie", true);
-            float w = 76, sx = right - 3 * w - 6;
-            Fill(g, R(sx, y + 9, 3 * w + 6, 44), 8, l ? Color.FromArgb(232, 234, 238) : look.Field);
-            for (int i = 0; i < 3; i++) if (Cfg.Size != i && hot == "s" + i) Fill(g, R(sx + 3 + i * w, y + 12, w, 38), 6, look.Hover);
-            float size = Slide("size", Cfg.Size);
-            Fill(g, R(sx + 3 + size * w, y + 12, w, 38), 6, Look.Accent);
-            for (int i = 0; i < 3; i++)
-            {
-                RectangleF r = R(sx + 3 + i * w, y + 12, w, 38);
-                T(g, Sizes[i], 14, Cfg.Size == i, Motion.Mix(look.Ink, Color.FromArgb(8, 32, 30), Near(size, i)), r, MidCenter);
-                Hit(g, r, "s" + i);
-            }
+            Row(g, left, right, y, 62, "Rozmiar", "Przeciągnij, od razu widać na pasku", true);
+            float tx = right - 222, tw = 160, cy = y + 31;
+            float at = tx + tw * (Cfg.Zoom - Cfg.ZoomMin) / (Cfg.ZoomMax - Cfg.ZoomMin);
+            Fill(g, R(tx, cy - 3, tw, 6), 3, l ? Color.FromArgb(222, 225, 230) : look.Field);
+            Fill(g, R(tx, cy - 3, Math.Max(6, at - tx), 6), 3, Look.Accent);
+            float dot = hot == "z" || focus == "z" || sliding ? 11 : 9;
+            using (Brush b = new SolidBrush(Look.Accent)) g.FillEllipse(b, R(at - dot, cy - dot, 2 * dot, 2 * dot));
+            using (Brush b = new SolidBrush(Color.White)) g.FillEllipse(b, R(at - dot + 3, cy - dot + 3, 2 * dot - 6, 2 * dot - 6));
+            T(g, Cfg.Zoom + "%", 14, true, look.Ink, R(right - 56, y + 19, 58, 24), MidRight);
+            slider = R(tx, cy - 16, tw, 32);
+            Hit(g, R(tx - 12, cy - 16, tw + 24, 32), "z");
             y += 62;
             using (Pen p = new Pen(look.Line, Math.Max(1, k))) g.DrawLine(p, left * k, y * k, right * k, y * k);
             T(g, "Czcionka", 15, false, look.Ink, R(left - 2, y + 8, 200, 24), Mid);
@@ -3553,7 +3573,7 @@ static class DcView
         return vis;
     }
 
-    static float Size(float k) { return (Cfg.Size == 0 ? 24 : Cfg.Size == 1 ? 28 : 32) * k; }
+    static float Size(float k) { return 24f * Cfg.Zoom / 100 * k; }
 
     public static int Width(float k)
     {
@@ -3563,6 +3583,33 @@ static class DcView
         int hidden = Count - DcStore.Max;
         if (hidden > 0) w += 24 * k;
         return (int)Math.Ceiling(w + 10 * k);
+    }
+
+    // pasek zadań z boku: awatary jeden pod drugim
+    static float TallSize(int w, float k) { return Math.Min(Size(k), w - 10 * k); }
+    public static int Height(int w, float k)
+    {
+        if (People.Count == 0) return 0;
+        float d = TallSize(w, k), h = 0;
+        foreach (DcUser u in OnBar()) h += (d + 5 * k) * Shown(u);
+        if (Count - DcStore.Max > 0) h += 18 * k;
+        return (int)Math.Ceiling(h + 8 * k);
+    }
+    public static void DrawColumn(Graphics g, int w, float k, Color ink)
+    {
+        if (People.Count == 0) return;
+        float d = TallSize(w, k), y = 5 * k, cx = w / 2f;
+        foreach (DcUser u in OnBar())
+        {
+            float s = Shown(u);
+            if (s > .02f) Avatar(g, u, cx, y + d * s / 2, d * s, k);
+            y += (d + 5 * k) * s;
+        }
+        int hidden = Count - DcStore.Max;
+        if (hidden > 0)
+            using (Font f = new Font("Segoe UI Semibold", 12 * k, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (StringFormat mid = new StringFormat { Alignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
+            using (Brush b = new SolidBrush(Color.FromArgb(175, ink))) g.DrawString("+" + hidden, f, b, new RectangleF(0, y - k, w, 18 * k), mid);
     }
 
     public static void DrawBar(Graphics g, int h, float k, Color ink)
@@ -4332,8 +4379,12 @@ static class Painter
         using (Brush b = new SolidBrush(c)) g.DrawString(s, f, b, new RectangleF(x, baseline - Ascent(f), max, px * 1.6f), Tight);
     }
 
-    // wymiary dla rozmiaru: mały (jak zegar Windows), średni, duży
-    static float Pick(float a, float b, float c) { return Cfg.Size == 0 ? a : Cfg.Size == 1 ? b : c; }
+    // wymiary: a przy 100% (jak zegar Windows), b przy 117%, c przy 133%; pomiędzy i poza płynnie
+    static float Pick(float a, float b, float c)
+    {
+        float t = (Cfg.Zoom - 100) * 0.06f;
+        return t <= 1 ? a + (b - a) * t : b + (c - b) * (t - 1);
+    }
     static float LogoPx { get { return Pick(24, 28, 32); } }
     static float LogoBox { get { return LogoPx * 1.165f; } }
     static float TextX { get { return 6 + LogoBox + Pick(6, 7, 9); } }
@@ -4355,7 +4406,7 @@ static class Painter
     static int Voice(View v, float k) { return v.NoVoice ? 0 : DcView.Width(k); }
     public static int Measure(View v, float k)
     {
-        if (v.Width > 0 && v.WidthK == k && v.WidthSize == Cfg.Size * 100 + Cfg.Face) return v.Width + Voice(v, k);
+        if (v.Width > 0 && v.WidthK == k && v.WidthSize == Cfg.Zoom * 100 + Cfg.Face) return v.Width + Voice(v, k);
         // NoServer bez baterii ma szerokość 0 i nie trafia do pamięci
         float w;
         int was = face;
@@ -4366,7 +4417,7 @@ static class Painter
             foreach (Battery b in v.Bats) w += BatWidth(b, k);
         }
         finally { face = was; }
-        v.WidthK = k; v.WidthSize = Cfg.Size * 100 + Cfg.Face;
+        v.WidthK = k; v.WidthSize = Cfg.Zoom * 100 + Cfg.Face;
         v.Width = (int)Math.Ceiling(w);
         int all = v.Width + Voice(v, k);
         return all > 0 || v.NoDots ? all : (int)Math.Ceiling(EmptyW * k);
@@ -4379,6 +4430,84 @@ static class Painter
         try { return DrawStrip(h, k, light, hover, v); }
         finally { face = was; }
     }
+    // ---- pasek zadań z lewej albo prawej: to samo, tylko jedno pod drugim ----
+    static float Fitted(string s, float px, bool bold, float max) { float w = W(s, px, bold); return w > max ? px * max / w : px; }
+    static float TallLogo(int w, float k) { return Math.Min(LogoPx * k, (w - 6 * k) / 1.18f); }
+    static float TallMain(View v, int w, float k)
+    {
+        if (v.NoServer) return 0;
+        return 6 * k + TallLogo(w, k) + Fitted(v.Big, BigPx * k, true, w - 4 * k) * 1.15f + (v.Small == "" ? 0 : Fitted(v.Small, SmallPx * k, false, w - 4 * k) * 1.2f) + 6 * k;
+    }
+    static float TallBattery(float k) { return (10 + 14 * IconScale + BatPx * 1.25f + 4) * k; }
+    public static int Length(View v, int w, float k) // wysokość kawałka na pionowym pasku
+    {
+        int was = face;
+        face = Cfg.Face;
+        try
+        {
+            float h = TallMain(v, w, k) + v.Bats.Count * TallBattery(k);
+            if (!v.NoVoice) h += DcView.Height(w, k);
+            return h > 0 || v.NoDots ? (int)Math.Ceiling(h) : (int)Math.Ceiling(EmptyW * k);
+        }
+        finally { face = was; }
+    }
+    public static Bitmap DrawTall(int w, float k, bool light, bool hover, View v)
+    {
+        int h = Length(v, w, k);
+        int was = face;
+        face = Cfg.Face;
+        try
+        {
+            Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                g.Clear(Color.FromArgb(1, 128, 128, 128));
+                Color ink = light ? Color.FromArgb(24, 28, 34) : Color.White;
+                if (hover)
+                    using (GraphicsPath p = Round(new RectangleF(2 * k, .5f, w - 4 * k, h - 1), 6 * k))
+                    using (Brush br = new SolidBrush(Color.FromArgb(light ? 24 : 26, ink))) g.FillPath(br, p);
+                float y = 0;
+                if (!v.NoVoice) { DcView.DrawColumn(g, w, k, ink); y = DcView.Height(w, k); }
+                if (!v.NoServer)
+                {
+                    float logo = TallLogo(w, k), big = Fitted(v.Big, BigPx * k, true, w - 4 * k);
+                    PutLogo(g, w / 2f, y + 6 * k + logo / 2, (int)Math.Round(logo), v.Off || v.Wait);
+                    float line = y + 6 * k + logo + big * .95f, bx = (w - W(v.Big, big, true)) / 2;
+                    Color c = v.Off ? Cfg.Offline : v.Full ? Cfg.Full : ink;
+                    Roll roll = v.Roll;
+                    if (roll != null && roll.Alive) c = Motion.Mix(roll.Up ? Cfg.Online : Cfg.Offline, c, (Motion.Part(roll.Start, Motion.FlashMs) - .4f) / .6f);
+                    if (roll != null && roll.Rolling) RollText(g, roll, v.Big, big, c, bx, line);
+                    else Text(g, v.Big, big, true, c, bx, line, w);
+                    if (v.Small != "")
+                    {
+                        float small = Fitted(v.Small, SmallPx * k, false, w - 4 * k);
+                        Text(g, v.Small, small, false, ink, (w - W(v.Small, small, false)) / 2, line + small * 1.15f, w);
+                    }
+                    y += TallMain(v, w, k);
+                }
+                else if (v.Bats.Count == 0 && y == 0 && !v.NoDots)
+                    using (Brush br = new SolidBrush(Look.Accent))
+                        for (int i = 0; i < 4; i++)
+                            using (GraphicsPath p = Round(new RectangleF(w / 2f + (i % 2 == 0 ? -8 : 1) * k, h / 2f + (i < 2 ? -8 : 1) * k, 7 * k, 7 * k), 2 * k)) g.FillPath(br, p);
+                foreach (Battery b in v.Bats)
+                {
+                    using (Pen sep = new Pen(Color.FromArgb(85, ink), Math.Max(1, (float)Math.Round(k)))) g.DrawLine(sep, w / 2f - 9 * k, y + 2 * k, w / 2f + 9 * k, y + 2 * k);
+                    Color c = b.Charging || b.Percent < 0 || b.Percent > Cfg.BatteryMid ? ink : b.Percent > Cfg.BatteryLow ? Cfg.Full : Cfg.Offline;
+                    BatteryIcon(g, b, w / 2f, y + (10 + 7 * IconScale) * k, k, ink);
+                    float px = Fitted(b.Label, BatPx * k, true, w - 4 * k);
+                    Text(g, b.Label, px, true, c, (w - W(b.Label, px, true)) / 2, y + (10 + 14 * IconScale) * k + px, w);
+                    y += TallBattery(k);
+                }
+            }
+            return bmp;
+        }
+        finally { face = was; }
+    }
+
     static Bitmap DrawStrip(int h, float k, bool light, bool hover, View v)
     {
         int w = Measure(v, k);
@@ -4704,6 +4833,12 @@ static class Painter
         x = Math.Max(screen.Left + gap - sh, Math.Min(x, screen.Right - gap + sh - s.Width));
         int y = strip.Top - gap + sh - s.Height;
         if (y < screen.Top) y = strip.Bottom + gap - sh; // pasek na górze ekranu
+        bool left = strip.Left <= screen.Left + 2, right = strip.Right >= screen.Right - 2;
+        if ((left || right) && strip.Top > screen.Top + 2 && strip.Bottom < screen.Bottom - 2) // pasek z boku
+        {
+            x = left ? strip.Right + gap - sh : strip.Left - gap + sh - s.Width;
+            y = Math.Max(screen.Top + gap - sh, Math.Min(strip.Top + strip.Height / 2 - s.Height / 2, screen.Bottom - gap + sh - s.Height));
+        }
         return new Point(x, y);
     }
 
@@ -4712,8 +4847,14 @@ static class Painter
         using (Pen sep = new Pen(Color.FromArgb(85, ink), Math.Max(1, (float)Math.Round(k)))) g.DrawLine(sep, x, cy - Pick(8, 9.5f, 11) * k, x, cy + Pick(8, 9.5f, 11) * k);
         Color c = b.Charging || b.Percent < 0 || b.Percent > Cfg.BatteryMid ? ink : b.Percent > Cfg.BatteryLow ? Cfg.Full : Cfg.Offline; // kolor tylko, gdy bateria słaba
 
+        BatteryIcon(g, b, x + (Gap + 6.5f * IconScale) * k, cy, k, ink);
+        Text(g, b.Label, BatPx * k, true, c, x + BatTextX * k, cy + BatPx * .36f * k, 80 * k);
+    }
+
+    static void BatteryIcon(Graphics g, Battery b, float cx, float cy, float k, Color ink)
+    {
         GraphicsState st = g.Save();
-        g.TranslateTransform(x + (Gap + 6.5f * IconScale) * k, cy);
+        g.TranslateTransform(cx, cy);
         g.ScaleTransform(IconScale * k, IconScale * k); // dalej współrzędne względem środka ikony
         using (Pen p = new Pen(ink, 1.35f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
         using (Brush br = new SolidBrush(ink)) Icon(g, b.Kind, p, br);
@@ -4724,7 +4865,6 @@ static class Painter
             using (Brush y = new SolidBrush(Color.FromArgb(255, 205, 50))) g.FillPolygon(y, bolt);
         }
         g.Restore(st);
-        Text(g, b.Label, BatPx * k, true, c, x + BatTextX * k, cy + BatPx * .36f * k, 80 * k);
     }
 
     public static void Icon(Graphics g, string kind, Pen p, Brush br)
@@ -4809,7 +4949,12 @@ static class Obstacles
                 if (moved)
                 {
                     string all = "";
-                    foreach (IntPtr bar in bars) foreach (Rectangle r in Of(bar)) all += " " + r.X + "+" + r.Width;
+                    foreach (IntPtr bar in bars)
+                    {
+                        Native.RECT b;
+                        bool tall = Native.GetWindowRect(bar, out b) && b.R - b.L < b.B - b.T; // na pasku z boku liczy się wysokość
+                        foreach (Rectangle r in Of(bar)) all += tall ? " y" + r.Y + "+" + r.Height : " " + r.X + "+" + r.Width;
+                    }
                     if (all != logged) Cfg.Log("Zajęte miejsca na pasku:" + (logged = all));
                     changed();
                 }
@@ -4829,6 +4974,7 @@ static class Obstacles
         List<Rectangle> r = new List<Rectangle>();
         Native.RECT rb;
         if (!Native.GetWindowRect(bar, out rb)) return r;
+        bool tall = rb.R - rb.L < rb.B - rb.T;
         foreach (object e in (System.Collections.IEnumerable)all)
         {
             try
@@ -4837,8 +4983,8 @@ static class Obstacles
                 if (!ReferenceEquals(info.GetType().GetProperty("ControlType").GetValue(info, null), button)) continue;
                 object box = info.GetType().GetProperty("BoundingRectangle").GetValue(info, null);
                 double x = Number(box, "X"), y = Number(box, "Y"), w = Number(box, "Width"), h = Number(box, "Height");
-                if (!(w > 0 && h > 0 && w < (rb.R - rb.L) / 3 && x >= rb.L && x + w <= rb.R && y < rb.B && y + h > rb.T)) continue;
-                r.Add(new Rectangle((int)x, rb.T, (int)Math.Ceiling(w), rb.B - rb.T));
+                if (!(w > 0 && h > 0 && (tall ? h < (rb.B - rb.T) / 3 && y >= rb.T && y + h <= rb.B && x < rb.R && x + w > rb.L : w < (rb.R - rb.L) / 3 && x >= rb.L && x + w <= rb.R && y < rb.B && y + h > rb.T))) continue;
+                r.Add(tall ? new Rectangle(rb.L, (int)y, rb.R - rb.L, (int)Math.Ceiling(h)) : new Rectangle((int)x, rb.T, (int)Math.Ceiling(w), rb.B - rb.T));
             }
             catch (System.Reflection.TargetInvocationException) { } // ikona zniknęła w trakcie
         }
@@ -4905,8 +5051,14 @@ class Strip : Form
     }
     protected override void OnShown(EventArgs e) { base.OnShown(e); ready = true; Reposition(); }
     bool overVoice; // mysz nad awatarami z Discorda
-    Rectangle Spot { get { return overVoice ? new Rectangle(last.X, last.Y, DcView.Width(k), last.Height) : last; } }
-    bool OverVoice(int x) { return Part == 3 || Part == 0 && x < DcView.Width(k); }
+    bool tall;      // pasek zadań z lewej albo prawej
+    Rectangle Spot { get { return !overVoice ? last : tall ? new Rectangle(last.X, last.Y, last.Width, DcView.Height(last.Width, k)) : new Rectangle(last.X, last.Y, DcView.Width(k), last.Height); } }
+    bool OverVoice(Point p) { return Part == 3 || Part == 0 && (tall ? p.Y < DcView.Height(last.Width, k) : p.X < DcView.Width(k)); }
+    int Length(View v, float dpi)
+    {
+        Native.RECT rb;
+        return tall && Native.GetWindowRect(Bar, out rb) ? Painter.Length(v, rb.R - rb.L, dpi) : Painter.Measure(v, dpi);
+    }
     void ShowCard() { rest.Stop(); if (hover && !hidden && !dragging) app.ShowCard(this, Spot, k, light, overVoice); }
 
     int Joined { get { return Main ? Cfg.Offset : Cfg.Offset2; } }
@@ -4919,8 +5071,8 @@ class Strip : Form
             if (Cfg.Places[Slot] != Cfg.Auto) return Cfg.Places[Slot];
             int at = Joined; // jak w całości: od prawej baterie, serwer, osoby
             float dpi = Native.Scale(Bar);
-            if (Part != 2) at += Painter.Measure(app.View.Only(2), dpi);
-            if (Part == 3) at += Painter.Measure(app.View.Only(1), dpi);
+            if (Part != 2) at += Length(app.View.Only(2), dpi);
+            if (Part == 3) at += Length(app.View.Only(1), dpi);
             return at;
         }
         set { if (Part != 0) Cfg.Places[Slot] = value; else if (Main) Cfg.Offset = value; else Cfg.Offset2 = value; }
@@ -4931,25 +5083,30 @@ class Strip : Form
         Native.RECT rb, rt;
         if (!ready || IsDisposed || !Native.GetWindowRect(Bar, out rb)) return;
         float dpi = Native.Scale(Bar);
-        int w = Painter.Measure(Mine, dpi);
+        tall = rb.R - rb.L < rb.B - rb.T;
+        int across = tall ? rb.R - rb.L : rb.B - rb.T;
+        int w = Length(Mine, dpi); // długość wzdłuż paska
         empty = w == 0;
         bool hide = empty || !Native.IsWindowVisible(Bar) || Covered(rb);
         if (hide != hidden) { hidden = hide; last = Rectangle.Empty; app.HideCard(this); Native.ShowWindow(Handle, hide ? 0 : 4); }
         if (hidden) return; // w grze kończymy tutaj
 
         // Windows 11 nie zdradza położenia zegara na dodatkowych paskach, więc liczymy jego szerokość z daty i godziny
-        int right = rb.R - (Main ? (int)(200 * dpi) : Painter.ClockWidth(dpi));
+        int start = tall ? rb.T : rb.L, finish = tall ? rb.B : rb.R;
+        int end = finish - (Main ? (int)(200 * dpi) : tall ? (int)(60 * dpi) : Painter.ClockWidth(dpi));
         IntPtr tray = Native.FindWindowEx(Bar, IntPtr.Zero, Main ? "TrayNotifyWnd" : "ClockButton", null);
-        if (tray != IntPtr.Zero && Native.GetWindowRect(tray, out rt) && rt.L > rb.L && rt.L < rb.R) right = rt.L;
+        if (tray != IntPtr.Zero && Native.GetWindowRect(tray, out rt) && (tall ? rt.T : rt.L) > start && (tall ? rt.T : rt.L) < finish) end = tall ? rt.T : rt.L;
 
-        int h = rb.B - rb.T, gap = (int)(Cfg.GapPx * dpi);
-        maxOffset = Math.Max(0, right - w - gap - rb.L);
+        int gap = (int)(Cfg.GapPx * dpi);
+        maxOffset = Math.Max(0, end - w - gap - start);
         minOffset = 0; // nigdy na zegar
         int off = Math.Max(minOffset, Math.Min(Offset, maxOffset));
         List<Rectangle> taken = new List<Rectangle>(Obstacles.Of(Bar));
         app.Neighbours(this, taken); // inne kawałki widgetu, którym ten ustępuje
-        edge = right - gap;
-        Rectangle r = new Rectangle(Obstacles.Fit(edge - w - off, w, rb.L, edge - w, taken, (int)(4 * dpi), (int)(12 * dpi)), rb.T, w, h);
+        if (tall) taken = taken.ConvertAll(delegate(Rectangle t) { return new Rectangle(t.Y, t.X, t.Height, t.Width); });
+        edge = end - gap;
+        int at = Obstacles.Fit(edge - w - off, w, start, edge - w, taken, (int)(4 * dpi), (int)(12 * dpi));
+        Rectangle r = tall ? new Rectangle(rb.L, at, across, w) : new Rectangle(at, rb.T, w, across);
 
         bool l = app.LightTaskbar();
         if (r != last || l != light || dpi != k) { last = r; light = l; k = dpi; Render(); }
@@ -4966,9 +5123,13 @@ class Strip : Form
     // Sprawdzamy kilka punktów paska i pytamy Windows, czyje okno jest tam na wierzchu.
     bool Covered(Native.RECT rb)
     {
-        int y = (rb.T + rb.B) / 2, w = rb.R - rb.L;
-        foreach (int x in new[] { rb.L + 2, rb.L + w / 4, rb.L + w / 2, rb.L + w * 3 / 4, rb.R - 3 })
-            if (Native.GetAncestor(Native.WindowFromPoint(new Native.PT { X = x, Y = y }), 2) == Bar) return false;
+        int w = rb.R - rb.L, h = rb.B - rb.T;
+        for (int i = 0; i < 5; i++)
+        {
+            int along = Math.Min((w < h ? h : w) * i / 4 + 2, (w < h ? h : w) - 3);
+            Native.PT p = w < h ? new Native.PT { X = rb.L + w / 2, Y = rb.T + along } : new Native.PT { X = rb.L + along, Y = rb.T + h / 2 };
+            if (Native.GetAncestor(Native.WindowFromPoint(p), 2) == Bar) return false;
+        }
         return true;
     }
 
@@ -4976,11 +5137,11 @@ class Strip : Form
     {
         if (last.Height <= 0 || !IsHandleCreated || IsDisposed) return;
         View v = Mine;
-        if (Painter.Measure(v, k) == 0) return;
-        using (Bitmap b = Painter.Draw(last.Height, k, light, hover, v)) Native.Push(Handle, b, last.Location);
+        if (Length(v, k) == 0) return;
+        using (Bitmap b = tall ? Painter.DrawTall(last.Width, k, light, hover, v) : Painter.Draw(last.Height, k, light, hover, v)) Native.Push(Handle, b, last.Location);
     }
 
-    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); overVoice = OverVoice(PointToClient(Cursor.Position).X); hover = true; Render(); rest.Stop(); rest.Start(); }
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); overVoice = OverVoice(PointToClient(Cursor.Position)); hover = true; Render(); rest.Stop(); rest.Start(); }
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; Render(); rest.Stop(); app.LeaveCard(); }
     protected override void OnMouseDown(MouseEventArgs e)
     {
@@ -4988,16 +5149,16 @@ class Strip : Form
         rest.Stop();
         if (e.Button == MouseButtons.Right) app.HideCard();
         if (e.Button != MouseButtons.Left) return;
-        dragging = true; moved = false; dragX = Cursor.Position.X;
+        dragging = true; moved = false; dragX = tall ? Cursor.Position.Y : Cursor.Position.X;
         dragOffset = Math.Max(minOffset, Math.Min(Offset, maxOffset));
     }
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        bool voice = OverVoice(e.X);
+        bool voice = OverVoice(e.Location);
         if (!dragging && voice != overVoice) { overVoice = voice; app.LeaveCard(); rest.Stop(); rest.Start(); }
         if (!dragging) return;
-        int d = dragX - Cursor.Position.X;
+        int d = dragX - (tall ? Cursor.Position.Y : Cursor.Position.X);
         if (!moved && Math.Abs(d) < 5) return;
         if (!moved) app.HideCard();
         moved = true;
@@ -5010,7 +5171,7 @@ class Strip : Form
         if (e.Button == MouseButtons.Left)
         {
             dragging = false;
-            if (moved) { Offset = edge - last.Width - last.X; Cfg.Save(); Reposition(); } // zapamiętujemy to miejsce, które widać
+            if (moved) { Offset = edge - (tall ? last.Bottom : last.Right); Cfg.Save(); Reposition(); } // zapamiętujemy to miejsce, które widać
             else app.Click(this, Spot, k, light, overVoice);
         }
         else if (e.Button == MouseButtons.Right)

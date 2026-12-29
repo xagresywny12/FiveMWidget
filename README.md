@@ -12,7 +12,7 @@ Plik `wersja.txt` zawiera numer i podpis aktualizacji, nie trzeba go pobierać.
 
 ## Serwer i układ
 
-Serwer FiveM można wyłączyć w panelu (zakładka Serwer), zostają wtedy baterie i Discord. W zakładce Wygląd da się rozdzielić osoby, baterie i serwer i ustawić każdy kawałek w innym miejscu paska. Widget omija zegar, ikonki paska i pogodę, a rozdzielone kawałki nie nakładają się na siebie.
+Serwer FiveM można wyłączyć w panelu (zakładka Serwer), zostają wtedy baterie i Discord. W zakładce Wygląd da się rozdzielić osoby, baterie i serwer i ustawić każdy kawałek w innym miejscu paska. Widget omija zegar, ikonki paska i pogodę, a rozdzielone kawałki nie nakładają się na siebie. Wielkość ustawia się suwakiem, a widget działa też na pasku z lewej i z prawej.
 
 ## Discord (opcjonalnie)
 
