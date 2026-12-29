@@ -1,6 +1,6 @@
 # FiveMWidget
 
-Widget na pasek zadań Windows 10/11. Pokazuje liczbę graczy na serwerze FiveM/RedM i poziom baterii urządzeń bezprzewodowych.
+Widget na pasek zadań Windows 10/11. Pokazuje liczbę graczy na serwerze FiveM/RedM poziom baterii urządzeń bezprzewodowych i kto jest z Tobą na kanale głosowym Discorda.
 
 ## Instalacja
 
@@ -10,10 +10,15 @@ Widget na pasek zadań Windows 10/11. Pokazuje liczbę graczy na serwerze FiveM/
 Widget uruchamia się razem z Windowsem, a kolejne wersje instalują się same. Jedno i drugie można wyłączyć w panelu, który otwiera prawy przycisk myszy na widgecie.
 Plik `wersja.txt` zawiera numer i podpis aktualizacji, nie trzeba go pobierać.
 
+## Discord (opcjonalnie)
+
+Awatary osób z Twojego kanału na pasku, obwódka przy mówiącym i ikonki wyciszenia. Każdy korzysta z własnej, darmowej aplikacji Discorda: kroki są w panelu widgetu, w zakładce Discord, pod przyciskiem „Instrukcja”.
+
 ## Bezpieczeństwo
 
-- Widget nie otwiera portów, nie wymaga uprawnień administratora i nie zbiera haseł ani danych.
-- Łączy się tylko z podanym serwerem FiveM (albo z API Cfx.re, jeśli podano kod) i z GitHubem po aktualizacje.
+- Widget nie otwiera portów, nie wymaga uprawnień administratora, nie zbiera haseł i nie wysyła nikomu Twoich danych.
+- Łączy się tylko z podanym serwerem FiveM (albo z API Cfx.re, jeśli podano kod) i z GitHubem po aktualizacje. Po włączeniu funkcji Discord także z aplikacją Discorda na tym komputerze i z serwerami Discorda (logowanie, awatary).
+- Klucz Twojej aplikacji Discorda i przepustki logowania są zapisane tylko na Twoim komputerze, zaszyfrowane przez Windows.
 - Instaluje wyłącznie aktualizacje podpisane kluczem autora. Podmieniony plik odrzuca.
 - Autostart i automatyczne aktualizacje można wyłączyć w panelu, w zakładce System.
 - Kod źródłowy jest w folderze [kod](kod). Plik `zbuduj.bat` buduje program kompilatorem wbudowanym w Windows.
