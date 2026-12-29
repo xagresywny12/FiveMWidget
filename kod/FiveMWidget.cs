@@ -23,8 +23,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
-[assembly: System.Reflection.AssemblyVersion("1.7.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.7.1.0")]
+[assembly: System.Reflection.AssemblyVersion("1.7.3.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.7.3.0")]
 [assembly: System.Reflection.AssemblyTitle("FiveM Widget")]
 [assembly: System.Reflection.AssemblyProduct("FiveM Widget")]
 
@@ -60,8 +60,10 @@ static class Cfg
     public const string UpdateKey = "<RSAKeyValue><Modulus>3fjCA9fBmMNjMJx/t4Ru/Ix4d5D/4rCWVKEwbdnn5H+UhsDLApmOeEBbZpHOyv+zNA084St/h9ARvddhMmNfDTcLucocvvxppaH/0Uxqlo/L27Atg268TQ7EjI9/WYLmX6VctxUUFXCDgysouIQ67CpayV0LbmXfgDSI7U+1edSFxQ5RggyNjb9GFJLhJRGzJSONEcA8+c+jyO8eYCXvMHTl0SoqfjpvZ9RmLGSTCee/VatJ/M7vP3kKBoe58Q3THhttulsf/gnkO9MTKsxL7Y8u2tOAq2oLFIfflCSVvsHVYzwOdd3IIcKODArKPqqDB0dPtBEtF56rPlwafhA7EyXt266QalZK66fKX6Hj4RBcHJ9nxb8w1aBcYsJbp40MRyuA1FgPcHBibTgNogrCAxlKLeY7HsoMRHJwKIckseMmra1KgmiUw9tp25lMo9u6w5+SZdSbkcz+NLff35z17qYF1rThr8lv9ezeEEDAVrYmuglHyGusCuMdgjaCaZFh</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";          // klucz publiczny autora (klucz-publiczny.txt)
     // lista zmian pokazywana po aktualizacji, do zmiany przy każdej wersji
     public static readonly string[] Changes = {
-        "Discord: wyciszanie mikrofonu i słuchawek prosto z widgetu",
-        "Discord: suwak głośności przy każdej osobie (raz kliknij „Połącz”)" };
+        "Nie grasz na FiveM? Serwer można teraz wyłączyć w panelu",
+        "Zostają wtedy same baterie i Discord",
+        "Osoby, baterie i serwer można rozdzielić (zakładka Wygląd)",
+        "Ręczna aktualizacja pokazuje teraz postęp" };
     public const int ToastSeconds = 15;          // jak długo widać tę listę
     public const int UpdateMinutes = 60;         // co ile sprawdzać aktualizacje
     public static readonly int[] RefreshChoices = { 5, 15, 30, 60, 300 }; // sekundy; pierwsza to „na żywo”
@@ -99,6 +101,10 @@ static class Cfg
     public static bool Animate = true;           // krótkie animacje przy zmianach
     public static int Size = 0;                  // 0 mały, 1 średni, 2 duży
     public static bool AllScreens = true;
+    public static bool Split = false;            // osoby, baterie i serwer jako osobne kawałki paska
+    public const int Auto = int.MinValue;        // kawałek jeszcze nieprzeciągnięty: stoi obok pozostałych
+    public static readonly int[] Places = { Auto, Auto, Auto, Auto, Auto, Auto }; // serwer, baterie, osoby: główny ekran, potem dodatkowe
+    public static bool ShowServer = true;       // wyłączone: widget to tylko baterie i Discord
     public static int Face = 0;                  // czcionka na pasku, numer z Faces.Names
     public static bool AutostartSet = false;     // autostart włączamy sami tylko raz, potem decyduje użytkownik
     public static bool AutoUpdate = true;
@@ -121,6 +127,13 @@ static class Cfg
                 string k = line.Substring(0, i).Trim(), v = line.Substring(i + 1).Trim();
                 if (k == "serwer") Server = Fetcher.Normalize(v) ?? "";
                 if (k == "nazwa") Name = v;
+                if (k == "rozdzielone") Split = v == "1";
+                if (k == "miejsca")
+                {
+                    string[] all = v.Split(',');
+                    for (int n = 0; n < Places.Length && n < all.Length; n++) { int at; Places[n] = int.TryParse(all[n], out at) ? at : Auto; }
+                }
+                if (k == "pokaz_serwer") ShowServer = v != "0";
                 if (k == "baterie") ShowBatteries = v != "0";
                 if (k == "ukryte_baterie") HiddenBatteries = new List<string>(v.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries));
                 if (k == "ostatni_poziom") level = v;
@@ -156,7 +169,7 @@ static class Cfg
             Directory.CreateDirectory(Dir);
             List<string> warned = new List<string>();
             foreach (KeyValuePair<string, int> w in Warned) warned.Add(w.Key + ":" + w.Value);
-            File.WriteAllLines(Path.Combine(Dir, "ustawienia.txt"), new[] { "premium=" + PremiumCode, "animacje=" + (Animate ? 1 : 0), "slaba_bateria=" + (WarnLow ? 1 : 0), "powiadomiono=" + string.Join("|", warned.ToArray()), "serwer=" + Server, "nazwa=" + Name, "baterie=" + (ShowBatteries ? 1 : 0), "ukryte_baterie=" + string.Join("|", HiddenBatteries.ToArray()), "ostatni_poziom=" + level, "rozmiar=" + Size, "wszystkie_ekrany=" + (AllScreens ? 1 : 0), "odswiezanie=" + Refresh, "czcionka=" + Face, "autostart_ustawiony=" + (AutostartSet ? 1 : 0), "aktualizuj=" + (AutoUpdate ? 1 : 0), "pomin_wersje=" + SkipVersion, "odswiezaj_w_grze=" + (InGame ? 1 : 0), "przesuniecie2=" + Offset2, "przesuniecie=" + Offset });
+            File.WriteAllLines(Path.Combine(Dir, "ustawienia.txt"), new[] { "premium=" + PremiumCode, "animacje=" + (Animate ? 1 : 0), "slaba_bateria=" + (WarnLow ? 1 : 0), "powiadomiono=" + string.Join("|", warned.ToArray()), "serwer=" + Server, "nazwa=" + Name, "rozdzielone=" + (Split ? 1 : 0), "miejsca=" + string.Join(",", Array.ConvertAll(Places, delegate(int n) { return n == Auto ? "" : n.ToString(); })), "pokaz_serwer=" + (ShowServer ? 1 : 0), "baterie=" + (ShowBatteries ? 1 : 0), "ukryte_baterie=" + string.Join("|", HiddenBatteries.ToArray()), "ostatni_poziom=" + level, "rozmiar=" + Size, "wszystkie_ekrany=" + (AllScreens ? 1 : 0), "odswiezanie=" + Refresh, "czcionka=" + Face, "autostart_ustawiony=" + (AutostartSet ? 1 : 0), "aktualizuj=" + (AutoUpdate ? 1 : 0), "pomin_wersje=" + SkipVersion, "odswiezaj_w_grze=" + (InGame ? 1 : 0), "przesuniecie2=" + Offset2, "przesuniecie=" + Offset });
         }
         catch (Exception e) { Log(e); }
     }
@@ -2287,11 +2300,26 @@ class View
     public string Big = "", Small = "", Bottom = "";
     public float Fill;             // zapełnienie serwera 0..1, dla karty
     public bool Off, Wait, Full;
+    public bool NoServer;          // serwer FiveM wyłączony w panelu
     public List<Battery> Bats = new List<Battery>();
     public int Width, WidthSize; public float WidthK; // zapamiętany wynik mierzenia tekstu
+    public bool NoVoice, NoDots;   // kawałek bez awatarów; bez kropek zastępczych, gdy pusty
+
+    // Jeden kawałek rozdzielonego widgetu: 0 całość, 1 serwer, 2 baterie, 3 osoby z Discorda
+    public View Only(int part)
+    {
+        if (part == 0) return this;
+        View v = (View)MemberwiseClone();
+        v.Width = 0;
+        if (part != 2) v.Bats = new List<Battery>(); else v.NoServer = true;
+        if (part == 3) v.NoServer = true; else v.NoVoice = true;
+        // kropki tylko wtedy, gdy żaden kawałek nie ma nic do pokazania (inaczej nie byłoby w co kliknąć)
+        v.NoDots = part != 1 || Bats.Count > 0 || DcView.Count > 0 || !NoServer;
+        return v;
+    }
     public string Sign()
     {
-        string t = Cfg.Size + "|" + Cfg.Face + "|" + Big + "|" + Small + "|" + Off + Wait + Full;
+        string t = Cfg.Size + "|" + Cfg.Face + "|" + Big + "|" + Small + "|" + Off + Wait + Full + NoServer;
         foreach (Battery b in Bats) t += "|" + b.Kind + b.Percent + b.Charging;
         return t;
     }
@@ -2521,10 +2549,10 @@ class PanelWindow : Form
     public void ShowTab(int t)
     {
         tab = t;
-        server.Visible = label.Visible = t == 0;
+        server.Visible = label.Visible = t == 0 && Cfg.ShowServer;
         dcId.Visible = dcSecret.Visible = t == 4;
         error = "";
-        if (t == 0 && Cfg.Server == "") server.Box.Select(); else ActiveControl = null;
+        if (t == 0 && Cfg.ShowServer && Cfg.Server == "") server.Box.Select(); else ActiveControl = null;
         focus = "";
         Invalidate();
     }
@@ -2533,6 +2561,7 @@ class PanelWindow : Form
     {
         if (id == "") return;
         if (id == "save") { SaveServer(); Invalidate(); return; }
+        if (id == "srvoff" || id == "srvon") { app.PanelAction(id); ShowTab(0); return; }
         if (id == "dcgo")
         {
             string a = dcId.Box.Text.Trim(), b = dcSecret.Box.Text.Trim();
@@ -2687,7 +2716,7 @@ class PanelWindow : Form
             Hit(g, r, "t" + i);
         }
         RectangleF join = R(12, 412, Nav - 24, 42);
-        bool can = Cfg.Server != "";
+        bool can = Cfg.ShowServer && Cfg.Server != "";
         Fill(g, join, 8, !can ? look.Hover : hot == "!join" ? Color.FromArgb(58, 218, 190) : Look.Accent);
         T(g, "Dołącz do serwera", 14, true, can ? Color.FromArgb(8, 32, 30) : look.Dim, join, MidCenter);
         if (can) Hit(g, join, "!join");
@@ -2734,7 +2763,13 @@ class PanelWindow : Form
         float left = Nav + Pad, right = Wide - Pad, y = Head + 18;
         T(g, Tabs[tab], 20, true, look.Ink, R(left - 3, y - 4, 300, 32), Mid);
         rows = app.PanelRows(tab);
-        if (tab == 0)
+        if (tab == 0 && !Cfg.ShowServer)
+        {
+            T(g, "Serwer FiveM jest wyłączony", 16, true, look.Ink, R(left - 2, 200, 500, 30), Mid);
+            T(g, "Widget pokazuje tylko baterie i Discorda, z żadnym serwerem się nie łączy.", 13, false, look.Dim, R(left - 2, 234, 510, 22), Mid);
+            Button(g, "Pokazuj serwer FiveM", "srvon", left, 280, true);
+        }
+        else if (tab == 0)
         {
             T(g, "Adres serwera", 13, true, look.Ink, R(left - 2, 187, 120, 22), Mid);
             T(g, error == "" ? "link cfx.re, kod albo IP:port" : error, 12, false, error == "" ? look.Dim : red, R(right - 300, 187, 302, 22), MidRight);
@@ -2744,6 +2779,8 @@ class PanelWindow : Form
             Hit(g, new RectangleF(label.Left, label.Top, label.Width, label.Height), "f1");
             float bx = Button(g, "Zapisz", "save", left, 350, true);
             Button(g, "Odśwież teraz", "!refresh", bx, 350, false);
+            string no = Cfg.Server == "" ? "Nie gram na FiveM" : "Wyłącz serwer";
+            Button(g, no, "srvoff", right - W(g, no, 14, true) - 34, 350, false);
             T(g, app.PanelStatus(), 14, false, look.Dim, R(left - 2, 398, 500, 28), Mid);
             using (Pen p = new Pen(look.Line, Math.Max(1, k))) g.DrawLine(p, left * k, 436 * k, right * k, 436 * k);
             Row(g, left, right, 440, 62, "Odświeżanie graczy", app.PaceNote(), true);
@@ -2884,7 +2921,11 @@ class PanelWindow : Form
             using (Brush b = new SolidBrush(Motion.Mix(look.Dim, Color.White, v))) g.FillEllipse(b, t.X + 4 * k + v * (t.Width - d - 8 * k), t.Y + (t.Height - d) / 2, d, d);
             Hit(g, R(left - 6, y + 3, right - left + 12, h - 6), "r" + i); // cały wiersz jest klikalny
         }
-        if (tab == 1) Button(g, "Przywróć położenie", "!position", left, y + 12, false);
+        if (tab == 1)
+        {
+            float bx = Button(g, "Przywróć położenie", "!position", left, y + 12, false);
+            Button(g, Cfg.Split ? "Złącz w jedno" : "Rozdziel elementy", "!split", bx, y + 12, false);
+        }
         if (tab == 3 && Updater.Ready) Button(g, "Sprawdź aktualizację", "!update", left, y + 12, false);
         Hit(g, low, "low");
         Hit(g, x, "exit");
@@ -2977,6 +3018,92 @@ class Notice : Form
     {
         base.WndProc(ref m);
         if (m.Msg == 0x84 && m.Result.ToInt64() == 1) m.Result = new IntPtr(2); // przeciąganie okna za tło
+    }
+}
+
+// Ręczna aktualizacja: widać, co się dzieje, od sprawdzania po ponowne uruchomienie.
+class UpdateWindow : Form
+{
+    readonly Look look; readonly float k;
+    string title = "", text = "";
+    int percent = -1;       // pasek: -2 brak, -1 trwa bez procentów, 0..100 postęp
+    bool bad, locked, framed;
+    readonly System.Windows.Forms.Timer spin = new System.Windows.Forms.Timer { Interval = 30 };
+
+    public UpdateWindow(Look l, float scale)
+    {
+        look = l; k = scale;
+        AppIcon.Set(this);
+        Text = "FiveM Widget";
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.CenterScreen;
+        ShowInTaskbar = true; TopMost = true; DoubleBuffered = true; KeyPreview = true;
+        BackColor = l.Back;
+        ClientSize = new Size(S(400), S(200));
+        spin.Tick += delegate { if (percent == -1) Invalidate(); };
+        spin.Start();
+    }
+    int S(float v) { return (int)Math.Round(v * k); }
+
+    // busy: okna nie da się zamknąć, dopóki trwa pobieranie i restart
+    public void Step(string head, string body, int bar, bool busy, bool error = false, string yes = null, MethodInvoker onYes = null, string no = null)
+    {
+        title = head; text = body; percent = bar; locked = busy; bad = error;
+        while (Controls.Count > 0) Controls[0].Dispose();
+        AcceptButton = CancelButton = null;
+        int right = S(380);
+        if (yes != null) { FlatButton b = Add(yes, true, ref right); b.Click += delegate { if (onYes != null) onYes(); else Close(); }; AcceptButton = b; CancelButton = b; ActiveControl = b; }
+        if (no != null) { FlatButton b = Add(no, false, ref right); b.Click += delegate { Close(); }; CancelButton = b; }
+        Invalidate();
+    }
+    FlatButton Add(string s, bool main, ref int right)
+    {
+        FlatButton b = new FlatButton(look, k, s, main);
+        int w = Math.Max(S(98), TextRenderer.MeasureText(s, b.Font).Width + S(32));
+        b.SetBounds(right - w, ClientSize.Height - S(54), w, S(36));
+        right -= w + S(12);
+        Controls.Add(b);
+        return b;
+    }
+    protected override void OnFormClosing(FormClosingEventArgs e) { if (locked && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; base.OnFormClosing(e); }
+    public void Unlock() { locked = false; }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); framed = Native.RoundCorners(Handle, look.Line); }
+    protected override void OnShown(EventArgs e) { base.OnShown(e); Activate(); }
+    protected override void Dispose(bool d) { if (d) spin.Dispose(); base.Dispose(d); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        if (!framed) using (Pen p = new Pen(look.Line)) g.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        Painter.PutLogo(g, S(41), S(34), S(40), false);
+        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        using (Font f = new Font("Segoe UI Semibold", 16 * k, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (Brush b = new SolidBrush(bad ? Look.Danger : look.Ink)) g.DrawString(title, f, b, 74 * k, 23 * k, StringFormat.GenericTypographic);
+        using (Font f = new Font("Segoe UI", 13.5f * k, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (Brush b = new SolidBrush(look.Ink)) g.DrawString(text, f, b, new RectangleF(S(18), S(68), S(364), S(48)));
+        if (percent == -2) return;
+        RectangleF r = new RectangleF(20 * k, 122 * k, 360 * k, 8 * k);
+        using (GraphicsPath p = Painter.Round(r, 4 * k))
+        using (Brush b = new SolidBrush(look.Line)) g.FillPath(b, p);
+        float from = 0, to = percent / 100f;
+        if (percent < 0) // kawałek jeżdżący w tę i z powrotem
+        {
+            float at = (Environment.TickCount % 1600) / 800f;
+            from = (at < 1 ? at : 2 - at) * .7f; to = from + .3f;
+        }
+        if (to - from <= 0) return;
+        RectangleF done = new RectangleF(r.X + r.Width * from, r.Y, Math.Max(r.Height, r.Width * (to - from)), r.Height);
+        using (GraphicsPath p = Painter.Round(done, 4 * k))
+        using (Brush b = new SolidBrush(Look.Accent)) g.FillPath(b, p);
+        if (percent >= 0)
+            using (Font f = new Font("Segoe UI", 12 * k, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (Brush b = new SolidBrush(look.Dim))
+            using (StringFormat end = new StringFormat { Alignment = StringAlignment.Far }) g.DrawString(percent + "%", f, b, new RectangleF(20 * k, 134 * k, 360 * k, 18 * k), end);
+    }
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        if (m.Msg == 0x84 && m.Result.ToInt64() == 1) m.Result = new IntPtr(2);
     }
 }
 
@@ -4218,16 +4345,20 @@ static class Painter
     static float IconScale { get { return Pick(1, 1.15f, 1.3f); } }
     static float Gap { get { return Pick(8, 10, 12); } }
 
+    const float EmptyW = 34; // sama ikonka, gdy nie ma czego pokazać, żeby dało się otworzyć panel
     static float MainWidth(View v, float k)
     {
+        if (v.NoServer) return v.Bats.Count > 0 ? Gap * k : 0;
         return TextX * k + W(v.Big, BigPx * k, true) + (v.Small == "" ? 0 : 4 * k + W(v.Small, SmallPx * k, false)) + Gap * k;
     }
     static float BatTextX { get { return Gap + 13 * IconScale + 6; } }
     static float BatWidth(Battery b, float k) { return BatTextX * k + W(b.Label, BatPx * k, true) + (Gap - 1) * k; }
 
+    static int Voice(View v, float k) { return v.NoVoice ? 0 : DcView.Width(k); }
     public static int Measure(View v, float k)
     {
-        if (v.Width > 0 && v.WidthK == k && v.WidthSize == Cfg.Size * 100 + Cfg.Face) return v.Width + DcView.Width(k);
+        if (v.Width > 0 && v.WidthK == k && v.WidthSize == Cfg.Size * 100 + Cfg.Face) return v.Width + Voice(v, k);
+        // NoServer bez baterii ma szerokość 0 i nie trafia do pamięci
         float w;
         int was = face;
         face = Cfg.Face;
@@ -4239,7 +4370,8 @@ static class Painter
         finally { face = was; }
         v.WidthK = k; v.WidthSize = Cfg.Size * 100 + Cfg.Face;
         v.Width = (int)Math.Ceiling(w);
-        return v.Width + DcView.Width(k);
+        int all = v.Width + Voice(v, k);
+        return all > 0 || v.NoDots ? all : (int)Math.Ceiling(EmptyW * k);
     }
 
     public static Bitmap Draw(int h, float k, bool light, bool hover, View v)
@@ -4267,16 +4399,23 @@ static class Painter
                 using (GraphicsPath p = Round(new RectangleF(.5f, cy - 20 * k, w - 1, 40 * k), 6 * k))
                 using (Brush br = new SolidBrush(Color.FromArgb(light ? 24 : 26, ink))) g.FillPath(br, p);
 
-            DcView.DrawBar(g, h, k, ink);
-            g.TranslateTransform(DcView.Width(k), 0); // reszta widgetu za awatarami
-            DrawLogo(g, 6 * k, h, k, v.Off || v.Wait);
-            float tx = TextX * k, line = cy + BigPx * .357f * k; // wspólna linia bazowa
-            Color big = v.Off ? Cfg.Offline : v.Full ? Cfg.Full : ink;
-            Roll roll = v.Roll;
-            if (roll != null && roll.Alive) big = Motion.Mix(roll.Up ? Cfg.Online : Cfg.Offline, big, (Motion.Part(roll.Start, Motion.FlashMs) - .4f) / .6f);
-            if (roll != null && roll.Rolling) RollText(g, roll, v.Big, BigPx * k, big, tx, line);
-            else Text(g, v.Big, BigPx * k, true, big, tx, line, 300 * k);
-            Text(g, v.Small, SmallPx * k, false, ink, tx + W(v.Big, BigPx * k, true) + 4 * k, line, 100 * k);
+            if (!v.NoVoice) DcView.DrawBar(g, h, k, ink);
+            g.TranslateTransform(Voice(v, k), 0); // reszta widgetu za awatarami
+            if (!v.NoServer)
+            {
+                DrawLogo(g, 6 * k, h, k, v.Off || v.Wait);
+                float tx = TextX * k, line = cy + BigPx * .357f * k; // wspólna linia bazowa
+                Color big = v.Off ? Cfg.Offline : v.Full ? Cfg.Full : ink;
+                Roll roll = v.Roll;
+                if (roll != null && roll.Alive) big = Motion.Mix(roll.Up ? Cfg.Online : Cfg.Offline, big, (Motion.Part(roll.Start, Motion.FlashMs) - .4f) / .6f);
+                if (roll != null && roll.Rolling) RollText(g, roll, v.Big, BigPx * k, big, tx, line);
+                else Text(g, v.Big, BigPx * k, true, big, tx, line, 300 * k);
+                Text(g, v.Small, SmallPx * k, false, ink, tx + W(v.Big, BigPx * k, true) + 4 * k, line, 100 * k);
+            }
+            else if (v.Bats.Count == 0 && Voice(v, k) == 0 && !v.NoDots)
+                using (Brush br = new SolidBrush(Look.Accent))
+                    for (int i = 0; i < 4; i++)
+                        using (GraphicsPath p = Round(new RectangleF(w / 2f + (i % 2 == 0 ? -8 : 1) * k, cy + (i < 2 ? -8 : 1) * k, 7 * k, 7 * k), 2 * k)) g.FillPath(br, p);
 
             float x = MainWidth(v, k);
             foreach (Battery b in v.Bats) { DrawBattery(g, b, x, cy, k, ink); x += BatWidth(b, k); }
@@ -4452,7 +4591,7 @@ static class Painter
     {
         Look look = new Look(light);
         s.Hits.Clear();
-        float body = CardPad + 42 + 14 + 5 + CardPad;
+        float body = v.NoServer ? 0 : CardPad + 42 + 14 + 5 + CardPad;
         foreach (CardRow c in rows) body += RowAll(c, s);
         if (rows.Count > 0) body += 14;
         Bitmap bmp = new Bitmap((int)Math.Ceiling((CardW + 2 * Shadow) * k), (int)Math.Ceiling((body + 2 * Shadow) * k), PixelFormat.Format32bppPArgb);
@@ -4475,29 +4614,33 @@ static class Painter
 
             float x = box.X + CardPad * k, right = box.Right - CardPad * k, y = box.Y + CardPad * k;
 
-            // serwer
-            PutLogo(g, x + 24 * k, y + 21 * k, (int)Math.Round(42 * k), v.Off || v.Wait);
-            string big = v.Off || v.Wait ? "" : v.Big;
-            float sw = W(v.Small, 14 * k, false), bw = W(big, 24 * k, true), num = big == "" ? 0 : bw + (v.Small == "" ? 0 : 5 * k + sw);
-            float tx = x + 60 * k, room = right - num - tx - (num > 0 ? 10 * k : 0);
-            Text(g, title, 15 * k, true, ink, tx, y + 18 * k, room);
-            Color dot = v.Off ? Cfg.Offline : v.Wait ? Color.Gray : v.Full ? Cfg.Full : Cfg.Online;
-            using (Brush br = new SolidBrush(dot)) g.FillEllipse(br, tx, y + 27.5f * k, 7 * k, 7 * k);
-            Text(g, status, 12 * k, false, dim, tx + 12 * k, y + 35 * k, room - 12 * k);
-            if (big != "")
+            if (v.NoServer) y = box.Y;
+            else
             {
-                Text(g, big, 24 * k, true, v.Full ? Cfg.Full : ink, right - num, y + 29 * k, 200 * k);
-                Text(g, v.Small, 14 * k, false, dim, right - sw, y + 29 * k, 100 * k);
+                // serwer
+                PutLogo(g, x + 24 * k, y + 21 * k, (int)Math.Round(42 * k), v.Off || v.Wait);
+                string big = v.Off || v.Wait ? "" : v.Big;
+                float sw = W(v.Small, 14 * k, false), bw = W(big, 24 * k, true), num = big == "" ? 0 : bw + (v.Small == "" ? 0 : 5 * k + sw);
+                float tx = x + 60 * k, room = right - num - tx - (num > 0 ? 10 * k : 0);
+                Text(g, title, 15 * k, true, ink, tx, y + 18 * k, room);
+                Color dot = v.Off ? Cfg.Offline : v.Wait ? Color.Gray : v.Full ? Cfg.Full : Cfg.Online;
+                using (Brush br = new SolidBrush(dot)) g.FillEllipse(br, tx, y + 27.5f * k, 7 * k, 7 * k);
+                Text(g, status, 12 * k, false, dim, tx + 12 * k, y + 35 * k, room - 12 * k);
+                if (big != "")
+                {
+                    Text(g, big, 24 * k, true, v.Full ? Cfg.Full : ink, right - num, y + 29 * k, 200 * k);
+                    Text(g, v.Small, 14 * k, false, dim, right - sw, y + 29 * k, 100 * k);
+                }
+                y += 56 * k;
+                string part = v.Off || v.Wait || v.Small == "" ? "" : Math.Floor(v.Fill * 100 + .001) + "%"; // 100% tylko przy pełnym serwerze
+                float pr = part == "" ? 0 : W("100%", 12 * k, false) + 8 * k; // stałe miejsce, żeby pasek nie zmieniał długości
+                if (part != "") Text(g, part, 12 * k, false, v.Full ? Cfg.Full : ink, right - W(part, 12 * k, false), y + 6.8f * k, 60 * k);
+                Bar(g, new RectangleF(x, y, right - x - pr, 5 * k), v.Off || v.Wait ? 0 : v.Fill, ink, v.Full ? Cfg.Full : Color.FromArgb(46, 230, 196), v.Full ? Cfg.Full : Color.FromArgb(40, 130, 230));
+                y += 5 * k + CardPad * k;
             }
-            y += 56 * k;
-            string part = v.Off || v.Wait || v.Small == "" ? "" : Math.Floor(v.Fill * 100 + .001) + "%"; // 100% tylko przy pełnym serwerze
-            float pr = part == "" ? 0 : W("100%", 12 * k, false) + 8 * k; // stałe miejsce, żeby pasek nie zmieniał długości
-            if (part != "") Text(g, part, 12 * k, false, v.Full ? Cfg.Full : ink, right - W(part, 12 * k, false), y + 6.8f * k, 60 * k);
-            Bar(g, new RectangleF(x, y, right - x - pr, 5 * k), v.Off || v.Wait ? 0 : v.Fill, ink, v.Full ? Cfg.Full : Color.FromArgb(46, 230, 196), v.Full ? Cfg.Full : Color.FromArgb(40, 130, 230));
-            y += 5 * k + CardPad * k;
 
             // urządzenia
-            if (rows.Count > 0)
+            if (rows.Count > 0 && !v.NoServer)
                 using (Pen sep = new Pen(Color.FromArgb(28, ink), Math.Max(1, k))) g.DrawLine(sep, box.X, y, box.Right, y);
             y += 5 * k;
             foreach (CardRow c in rows)
@@ -4638,6 +4781,9 @@ class Strip : Form
     readonly App app;
     public readonly IntPtr Bar;
     public readonly bool Main;
+    public readonly int Part;   // 0 całość, 1 serwer, 2 baterie, 3 osoby
+    public View Mine { get { return app.View.Only(Part); } }
+    bool empty;                 // kawałek nie ma teraz czego pokazać
     readonly System.Windows.Forms.Timer rest = new System.Windows.Forms.Timer { Interval = 350 }; // karta po chwili postoju myszy
     public bool Hidden { get { return hidden || !ready; } }
     bool hover, light, hidden, dragging, moved, ready;
@@ -4645,9 +4791,9 @@ class Strip : Form
     Rectangle last;
     float k = 1;
 
-    public Strip(App a, IntPtr bar, bool main)
+    public Strip(App a, IntPtr bar, bool main, int part)
     {
-        app = a; Bar = bar; Main = main;
+        app = a; Bar = bar; Main = main; Part = part;
         rest.Tick += delegate { ShowCard(); };
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
@@ -4668,30 +4814,48 @@ class Strip : Form
     protected override void WndProc(ref Message m)
     {
         base.WndProc(ref m);
-        if (Main && m.Msg == 0x219 && m.WParam.ToInt64() == 7) app.DevicesChanged(); // coś podłączono albo odłączono
+        if (Main && Part <= 1 && m.Msg == 0x219 && m.WParam.ToInt64() == 7) app.DevicesChanged(); // coś podłączono albo odłączono
     }
     protected override void OnShown(EventArgs e) { base.OnShown(e); ready = true; Reposition(); }
     bool overVoice; // mysz nad awatarami z Discorda
     Rectangle Spot { get { return overVoice ? new Rectangle(last.X, last.Y, DcView.Width(k), last.Height) : last; } }
+    bool OverVoice(int x) { return Part == 3 || Part == 0 && x < DcView.Width(k); }
     void ShowCard() { rest.Stop(); if (hover && !hidden && !dragging) app.ShowCard(this, Spot, k, light, overVoice); }
 
-    int Offset { get { return Main ? Cfg.Offset : Cfg.Offset2; } set { if (Main) Cfg.Offset = value; else Cfg.Offset2 = value; } }
+    int Joined { get { return Main ? Cfg.Offset : Cfg.Offset2; } }
+    int Slot { get { return (Main ? 0 : 3) + Part - 1; } }
+    int Offset
+    {
+        get
+        {
+            if (Part == 0) return Joined;
+            if (Cfg.Places[Slot] != Cfg.Auto) return Cfg.Places[Slot];
+            int at = Joined; // jak w całości: od prawej baterie, serwer, osoby
+            float dpi = Native.Scale(Bar);
+            if (Part != 2) at += Painter.Measure(app.View.Only(2), dpi);
+            if (Part == 3) at += Painter.Measure(app.View.Only(1), dpi);
+            return at;
+        }
+        set { if (Part != 0) Cfg.Places[Slot] = value; else if (Main) Cfg.Offset = value; else Cfg.Offset2 = value; }
+    }
 
     public void Reposition()
     {
         Native.RECT rb, rt;
         if (!ready || IsDisposed || !Native.GetWindowRect(Bar, out rb)) return;
-        bool hide = !Native.IsWindowVisible(Bar) || Covered(rb);
+        float dpi = Native.Scale(Bar);
+        int w = Painter.Measure(Mine, dpi);
+        empty = w == 0;
+        bool hide = empty || !Native.IsWindowVisible(Bar) || Covered(rb);
         if (hide != hidden) { hidden = hide; last = Rectangle.Empty; app.HideCard(this); Native.ShowWindow(Handle, hide ? 0 : 4); }
         if (hidden) return; // w grze kończymy tutaj
 
-        float dpi = Native.Scale(Bar);
         // Windows 11 nie zdradza położenia zegara na dodatkowych paskach, więc liczymy jego szerokość z daty i godziny
         int right = rb.R - (Main ? (int)(200 * dpi) : Painter.ClockWidth(dpi));
         IntPtr tray = Native.FindWindowEx(Bar, IntPtr.Zero, Main ? "TrayNotifyWnd" : "ClockButton", null);
         if (tray != IntPtr.Zero && Native.GetWindowRect(tray, out rt) && rt.L > rb.L && rt.L < rb.R) right = rt.L;
 
-        int w = Painter.Measure(app.View, dpi), h = rb.B - rb.T, gap = (int)(Cfg.GapPx * dpi);
+        int h = rb.B - rb.T, gap = (int)(Cfg.GapPx * dpi);
         maxOffset = Math.Max(0, right - w - gap - rb.L);
         minOffset = Main ? 0 : -(rb.R - right); // na dodatkowym ekranie można dosunąć do krawędzi
         int off = Math.Max(minOffset, Math.Min(Offset, maxOffset));
@@ -4721,10 +4885,12 @@ class Strip : Form
     public void Render()
     {
         if (last.Height <= 0 || !IsHandleCreated || IsDisposed) return;
-        using (Bitmap b = Painter.Draw(last.Height, k, light, hover, app.View)) Native.Push(Handle, b, last.Location);
+        View v = Mine;
+        if (Painter.Measure(v, k) == 0) return;
+        using (Bitmap b = Painter.Draw(last.Height, k, light, hover, v)) Native.Push(Handle, b, last.Location);
     }
 
-    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); overVoice = PointToClient(Cursor.Position).X < DcView.Width(k); hover = true; Render(); rest.Stop(); rest.Start(); }
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); overVoice = OverVoice(PointToClient(Cursor.Position).X); hover = true; Render(); rest.Stop(); rest.Start(); }
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; Render(); rest.Stop(); app.LeaveCard(); }
     protected override void OnMouseDown(MouseEventArgs e)
     {
@@ -4738,7 +4904,7 @@ class Strip : Form
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        bool voice = e.X < DcView.Width(k);
+        bool voice = OverVoice(e.X);
         if (!dragging && voice != overVoice) { overVoice = voice; app.LeaveCard(); rest.Stop(); rest.Start(); }
         if (!dragging) return;
         int d = dragX - Cursor.Position.X;
@@ -4840,13 +5006,30 @@ static class Updater
         catch (CryptographicException) { return null; }
     }
 
-    static byte[] Download(string file, int max)
+    static byte[] Download(string file, int max, Action<int> progress = null)
     {
         HttpWebRequest q = (HttpWebRequest)WebRequest.Create(Cfg.UpdateUrl + file);
         q.Timeout = q.ReadWriteTimeout = 30000;
         q.UserAgent = "FiveMWidget/" + Current;
         using (WebResponse a = q.GetResponse())
-        using (Stream s = a.GetResponseStream()) return Fetcher.ReadLimited(s, max, 300000);
+        using (Stream s = a.GetResponseStream())
+        {
+            if (progress == null || a.ContentLength <= 0 || a.ContentLength > max) return Fetcher.ReadLimited(s, max, 300000);
+            byte[] all = new byte[a.ContentLength], part = new byte[16384];
+            int got = 0, shown = -1;
+            System.Diagnostics.Stopwatch t = System.Diagnostics.Stopwatch.StartNew();
+            while (got < all.Length)
+            {
+                int n = s.Read(part, 0, Math.Min(part.Length, all.Length - got));
+                if (n <= 0) throw new IOException("Pobieranie przerwane");
+                if (t.ElapsedMilliseconds > 300000) throw new IOException("Odpowiedź trwa za długo");
+                Array.Copy(part, 0, all, got, n);
+                got += n;
+                int now = (int)(100L * got / all.Length);
+                if (now != shown) progress(shown = now);
+            }
+            return all;
+        }
     }
 
     // Oba w tle. Check: jest coś nowszego? Zwraca null, gdy nie ma. Get: pobiera i sprawdza plik.
@@ -4856,11 +5039,11 @@ static class Updater
         if (r == null) throw new InvalidOperationException("Aktualizacja odrzucona: zły podpis");
         return r.Number <= Current || (!byHand && r.Number.ToString() == Cfg.SkipVersion) ? null : r;
     }
-    public static void Get(Release r)
+    public static void Get(Release r, Action<int> progress = null)
     {
         exe = Application.ExecutablePath;
         string file = exe + ".nowy";
-        byte[] data = Download(FileName, MaxBytes);
+        byte[] data = Download(FileName, MaxBytes, progress);
         if (Hash(data) != r.Hash) throw new InvalidOperationException("Pobrany plik nie zgadza się z podpisem. Spróbuj za kilka minut");
         File.WriteAllBytes(file, data);
         fresh = file;
@@ -5076,7 +5259,7 @@ class App : ApplicationContext
         power.Start();
         mouse.Start();
         ScanBatteries();
-        if (Cfg.Server == "") ui.BeginInvoke((MethodInvoker)AskServer); else Poll();
+        if (Cfg.ShowServer && Cfg.Server == "") ui.BeginInvoke((MethodInvoker)AskServer); else Poll();
 
         updates.Tick += delegate
         {
@@ -5100,32 +5283,69 @@ class App : ApplicationContext
     readonly int startedAt = Environment.TickCount;
     bool checking;
     // nie przerywamy gry, otwartego panelu, pytania ani oglądanej karty
-    bool Busy { get { return !Visible || Native.FullScreenApp() || asking || (panel != null && panel.WindowState != FormWindowState.Minimized) || card != null || scanning != 0; } }
+    bool Busy { get { return !Visible || Native.FullScreenApp() || asking || updateWindow != null || (panel != null && panel.WindowState != FormWindowState.Minimized) || card != null || scanning != 0; } }
     DateTime later = DateTime.MinValue;       // po „Później” samoczynna aktualizacja czeka dobę
     void CheckUpdate(bool byHand)
     {
-        if (!Updater.Ready || checking || install.Enabled || (!byHand && DateTime.Now < later)) return;
+        if (byHand) { ManualUpdate(); return; }
+        if (!Updater.Ready || checking || install.Enabled || updateWindow != null || DateTime.Now < later) return;
         Release found = null;
-        Background(delegate { found = Updater.Check(byHand); if (found != null && !byHand) Updater.Get(found); }, delegate(string error)
+        Background(delegate { found = Updater.Check(false); if (found != null) Updater.Get(found); }, delegate(string error)
         {
-            if (error == null && found != null && !byHand) install.Start(); // samoczynnie: bez pytania
-            else if (!byHand) return;
-            else if (error != null) Tell("Nie udało się sprawdzić", error);
-            else if (found == null) Tell("Wszystko aktualne", "Masz najnowszą wersję " + Updater.Current + ".", false);
-            else AskUpdate(found);
+            if (error == null && found != null) install.Start(); // samoczynnie: bez pytania
         });
     }
-    void AskUpdate(Release r)
+
+    UpdateWindow updateWindow;
+    void ManualUpdate()
     {
-        if (asking) return;
-        asking = true;
-        bool now;
-        try { now = Notice.Show(new Look(LightTaskbar()), "Dostępna aktualizacja", "Jest nowa wersja " + r.Number + ", a Ty masz " + Updater.Current + ".\n\nWidget zniknie na chwilę i uruchomi się ponownie. Ustawienia zostaną.", "Aktualizuj teraz", "Później", false); }
-        finally { asking = false; }
-        if (now) ClosePanel();
-        if (!now) { later = DateTime.Now.AddDays(1); return; }
-        if (checking || install.Enabled) return;
-        Background(delegate { Updater.Get(r); }, delegate(string error) { if (error == null) install.Start(); else Tell("Aktualizacja się nie udała", error); });
+        if (!Updater.Ready) return;
+        if (updateWindow != null) { updateWindow.Activate(); return; }
+        UpdateWindow w = updateWindow = new UpdateWindow(new Look(LightTaskbar()), Native.Scale(Native.FindWindow("Shell_TrayWnd", null)));
+        w.FormClosed += delegate { updateWindow = null; w.Dispose(); };
+        if (install.Enabled) { install.Stop(); Restart(w); w.Show(); return; } // już pobrana w tle
+        if (checking) { w.Step("Chwila", "Właśnie sprawdzam w tle. Spróbuj za kilka sekund.", -2, false, false, "OK"); w.Show(); return; }
+        w.Step("Sprawdzam", "Pytam GitHuba o nową wersję.", -1, false, false, null, null, "Anuluj");
+        w.Show();
+        Release found = null;
+        Background(delegate { found = Updater.Check(true); }, delegate(string error)
+        {
+            if (w.IsDisposed) return; // zamknięte w trakcie
+            if (error != null) w.Step("Nie udało się sprawdzić", error, -2, false, true, "OK");
+            else if (found == null) w.Step("Wszystko aktualne", "Masz najnowszą wersję " + Updater.Current + ".", -2, false, false, "OK");
+            else w.Step("Jest nowa wersja " + found.Number, "Masz " + Updater.Current + ". Widget zniknie na chwilę i uruchomi się ponownie. Ustawienia zostaną.", -2, false, false,
+                "Aktualizuj teraz", delegate { Download(w, found); }, "Później");
+        });
+    }
+    void Download(UpdateWindow w, Release r)
+    {
+        if (checking) return;
+        const string body = "Nie wyłączaj komputera. Stara wersja zostaje, dopóki nowa nie ruszy.";
+        w.Step("Pobieram " + r.Number, body, 0, true);
+        Background(delegate
+        {
+            Updater.Get(r, delegate(int percent)
+            {
+                Post(delegate { if (w.IsDisposed || !checking) return; if (percent < 100) w.Step("Pobieram " + r.Number, body, percent, true); else w.Step("Sprawdzam plik", body, 100, true); });
+            });
+        }, delegate(string error)
+        {
+            if (error != null) w.Step("Aktualizacja się nie udała", error + ". Zostaje obecna wersja.", -2, false, true, "OK");
+            else Restart(w);
+        });
+    }
+    // Zapisujemy, co trzeba, zamykamy okna; podmianę pliku i powrót do starej wersji robi Updater.Finish.
+    void Restart(UpdateWindow w)
+    {
+        w.Step("Uruchamiam ponownie", "Za chwilę widget wróci w nowej wersji.", -1, true);
+        System.Windows.Forms.Timer go = new System.Windows.Forms.Timer { Interval = 1800 };
+        go.Tick += delegate
+        {
+            go.Dispose();
+            w.Unlock(); w.Close();
+            ClosePanel(); HideCard(); SaveUsage(); ExitThread();
+        };
+        go.Start();
     }
     void Tell(string title, string text, bool bad = true)
     {
@@ -5210,16 +5430,18 @@ class App : ApplicationContext
             IntPtr b = IntPtr.Zero;
             while (Cfg.AllScreens && bars.Count < 16 && (b = Native.FindWindowEx(IntPtr.Zero, b, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero) bars.Add(b);
 
+            int[] parts = Cfg.Split ? new[] { 1, 2, 3 } : new[] { 0 };
             foreach (Strip s in strips.ToArray())
-                if (s.IsDisposed || !bars.Contains(s.Bar)) { strips.Remove(s); s.Dispose(); changed = true; } // odłączony monitor albo restart explorera
+                if (s.IsDisposed || !bars.Contains(s.Bar) || Array.IndexOf(parts, s.Part) < 0) { strips.Remove(s); s.Dispose(); changed = true; } // odłączony monitor albo restart explorera
             foreach (IntPtr bar in bars)
-                if (!strips.Exists(delegate(Strip s) { return s.Bar == bar; }))
-                {
-                    Strip s = new Strip(this, bar, bar == main);
-                    strips.Add(s);
-                    s.Show();
-                    changed = true;
-                }
+                foreach (int part in parts)
+                    if (!strips.Exists(delegate(Strip s) { return s.Bar == bar && s.Part == part; }))
+                    {
+                        Strip s = new Strip(this, bar, bar == main, part);
+                        strips.Add(s);
+                        s.Show();
+                        changed = true;
+                    }
             if (changed) HookBars();
             foreach (Strip s in strips) s.Reposition();
 
@@ -5456,8 +5678,22 @@ class App : ApplicationContext
         if (what == "join") { ClosePanel(); Join(); }
         else if (what == "refresh") { Poll(); ScanBatteries(); }
         else if (what == "server") { st = null; fails = 0; Changed(); Poll(); }
+        else if (what == "srvoff" || what == "srvon")
+        {
+            Cfg.ShowServer = what == "srvon";
+            Cfg.Save();
+            request++; st = null; fails = 0; // odpowiedź z wcześniejszego pytania już nas nie obchodzi
+            HideCard(); Changed(); Poll();
+        }
         else if (what == "size") Changed();
-        else if (what == "position") { Cfg.Offset = Cfg.Offset2 = 0; Cfg.Save(); Sync(); }
+        else if (what == "position" || what == "split")
+        {
+            if (what == "split") Cfg.Split = !Cfg.Split;
+            Cfg.Offset = what == "position" ? 0 : Cfg.Offset; Cfg.Offset2 = what == "position" ? 0 : Cfg.Offset2;
+            for (int i = 0; i < Cfg.Places.Length; i++) Cfg.Places[i] = Cfg.Auto;
+            Cfg.Save(); HideCard(); Sync();
+            foreach (Strip s in strips) if (!s.Hidden) s.Render();
+        }
         else if (what == "update") CheckUpdate(true);
         else if (what == "premium") OpenPremium();
         else if (what == "fonts") { try { using (Process.Start(new ProcessStartInfo("https://fonts.google.com/?categories=Display") { UseShellExecute = true })) { } } catch (Exception e) { Cfg.Log(e); } }
@@ -5466,7 +5702,9 @@ class App : ApplicationContext
     // Kliknięcie widgetu: karta zostaje na ekranie, drugie kliknięcie ją zamyka. Przy okazji odświeżamy dane.
     public void Click(Strip s, Rectangle at, float k, bool isLight, bool voice)
     {
-        if (!voice && Cfg.Server == "") { AskServer(); return; }
+        View mine = s.Mine;
+        if (!voice && !mine.NoServer && Cfg.Server == "") { AskServer(); return; }
+        if (!voice && mine.NoServer && mine.Bats.Count == 0) { OpenPanel(at, k, -1); return; }
         if ((card != null && state.Pinned && cardFor == s && cardVoice == voice) || Environment.TickCount - closedAt < 250) { HideCard(); return; }
         ShowCard(s, at, k, isLight, true, voice);
         if (voice) return;
@@ -5478,7 +5716,7 @@ class App : ApplicationContext
     void Poll()
     {
         string server = Cfg.Server;
-        if (server == "") return;
+        if (server == "" || !Cfg.ShowServer) return;
         lastPoll = Environment.TickCount;
         int id = ++request;
         ThreadPool.QueueUserWorkItem(delegate
@@ -5552,6 +5790,7 @@ class App : ApplicationContext
     public static View MakeView(string server, Status s, List<Battery> bats)
     {
         View v = new View { Bats = bats };
+        if (!Cfg.ShowServer) { v.NoServer = true; return v; }
         if (server == "") { v.Big = "Ustaw serwer"; v.Bottom = "Ustaw serwer"; v.Wait = true; return v; }
         string name = Cfg.Name != "" ? Cfg.Name : s != null && s.Name != "" ? s.Name : "";
         if (s == null) { v.Big = "..."; v.Bottom = name == "" ? "Łączenie" : name; v.Wait = true; return v; }
@@ -5575,7 +5814,8 @@ class App : ApplicationContext
     {
         if (voice && !pin && card != null && cardVoice && cardFor == s) return; // już otwarta, nie mrugamy i nie gubimy suwaka
         HideCard();
-        if (voice ? DcView.Count == 0 : Cfg.Server == "") return;
+        View mine = s.Mine;
+        if (voice ? DcView.Count == 0 : mine.NoServer ? mine.Bats.Count == 0 : Cfg.Server == "") return;
         cardVoice = voice;
         cardFor = s; cardAt = at; cardK = k; cardLight = isLight;
         state.Pinned = pin; state.Hot = "";
@@ -5623,6 +5863,8 @@ class App : ApplicationContext
     void PaintCard()
     {
         if (card == null) return;
+        View cv = cardFor != null ? cardFor.Mine : View; // karta pokazuje to, co kawałek pod myszą
+        if (!cardVoice && cv.NoServer && cv.Bats.Count == 0) { HideCard(); return; }
         if (cardVoice)
         {
             if (DcView.Count == 0) { HideCard(); return; }
@@ -5632,11 +5874,11 @@ class App : ApplicationContext
             return;
         }
         List<CardRow> rows = new List<CardRow>();
-        foreach (Battery b in View.Bats) rows.Add(new CardRow { Bat = b, Note = Describe(b) });
-        string status = st == null ? "Łączenie" : st.Ok ? (View.Full ? "Serwer pełny" : "Online") : st.NotFound ? "Offline, brak na liście" : "Offline";
+        foreach (Battery b in cv.Bats) rows.Add(new CardRow { Bat = b, Note = Describe(b) });
+        string status = st == null ? "Łączenie" : st.Ok ? (cv.Full ? "Serwer pełny" : "Online") : st.NotFound ? "Offline, brak na liście" : "Offline";
         if (Updater.JustUpdated && Environment.TickCount - startedAt < 600000) status += ", nowa wersja " + Updater.Current;
         state.Now = DateTime.Now;
-        Battery open = View.Bats.Find(delegate(Battery b) { return b.Name == state.Open; });
+        Battery open = cv.Bats.Find(delegate(Battery b) { return b.Name == state.Open; });
         if (open == null) state.Open = "";
         else
         {
@@ -5647,7 +5889,7 @@ class App : ApplicationContext
                 "Średnio", rate > 0 ? rate.ToString("0.0") + "% / godz." : "uczę się",
                 "Ładowanie", open.Charging ? "teraz" : BatHistory.LastCharge(state.Points, state.Now) };
         }
-        using (Bitmap b = Painter.DrawCard(View, rows, View.Bottom, status, cardK, cardLight, state))
+        using (Bitmap b = Painter.DrawCard(cv, rows, cv.Bottom, status, cardK, cardLight, state))
             Native.Push(card.Handle, b, Painter.CardOffset(b.Size, cardAt, Screen.FromRectangle(cardAt).Bounds, cardK));
     }
     string Describe(Battery b)

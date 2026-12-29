@@ -10,6 +10,10 @@ Widget na pasek zadań Windows 10/11. Pokazuje liczbę graczy na serwerze FiveM/
 Widget uruchamia się razem z Windowsem, a kolejne wersje instalują się same. Jedno i drugie można wyłączyć w panelu, który otwiera prawy przycisk myszy na widgecie.
 Plik `wersja.txt` zawiera numer i podpis aktualizacji, nie trzeba go pobierać.
 
+## Serwer i układ
+
+Serwer FiveM można wyłączyć w panelu (zakładka Serwer), zostają wtedy baterie i Discord. W zakładce Wygląd da się rozdzielić osoby, baterie i serwer i ustawić każdy kawałek w innym miejscu paska.
+
 ## Discord (opcjonalnie)
 
 Awatary osób z Twojego kanału na pasku, obwódka przy mówiącym i ikonki wyciszenia. Po najechaniu lista z przyciskami mikrofonu i słuchawek oraz suwakiem głośności każdej osoby (tylko u Ciebie). Po zamknięciu widgetu Discord cofa zmiany zrobione z widgetu. Każdy korzysta z własnej, darmowej aplikacji Discorda: kroki są w panelu widgetu, w zakładce Discord, pod przyciskiem „Instrukcja”.
