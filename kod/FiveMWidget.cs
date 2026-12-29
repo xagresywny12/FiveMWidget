@@ -23,8 +23,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
-[assembly: System.Reflection.AssemblyVersion("1.7.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.7.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.7.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.7.1.0")]
 [assembly: System.Reflection.AssemblyTitle("FiveM Widget")]
 [assembly: System.Reflection.AssemblyProduct("FiveM Widget")]
 
@@ -60,8 +60,8 @@ static class Cfg
     public const string UpdateKey = "<RSAKeyValue><Modulus>3fjCA9fBmMNjMJx/t4Ru/Ix4d5D/4rCWVKEwbdnn5H+UhsDLApmOeEBbZpHOyv+zNA084St/h9ARvddhMmNfDTcLucocvvxppaH/0Uxqlo/L27Atg268TQ7EjI9/WYLmX6VctxUUFXCDgysouIQ67CpayV0LbmXfgDSI7U+1edSFxQ5RggyNjb9GFJLhJRGzJSONEcA8+c+jyO8eYCXvMHTl0SoqfjpvZ9RmLGSTCee/VatJ/M7vP3kKBoe58Q3THhttulsf/gnkO9MTKsxL7Y8u2tOAq2oLFIfflCSVvsHVYzwOdd3IIcKODArKPqqDB0dPtBEtF56rPlwafhA7EyXt266QalZK66fKX6Hj4RBcHJ9nxb8w1aBcYsJbp40MRyuA1FgPcHBibTgNogrCAxlKLeY7HsoMRHJwKIckseMmra1KgmiUw9tp25lMo9u6w5+SZdSbkcz+NLff35z17qYF1rThr8lv9ezeEEDAVrYmuglHyGusCuMdgjaCaZFh</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";          // klucz publiczny autora (klucz-publiczny.txt)
     // lista zmian pokazywana po aktualizacji, do zmiany przy każdej wersji
     public static readonly string[] Changes = {
-        "Discord: widać na pasku, kto jest z Tobą na kanale i kto mówi",
-        "Włączysz to w panelu, zakładka Discord (jest tam instrukcja)" };
+        "Discord: wyciszanie mikrofonu i słuchawek prosto z widgetu",
+        "Discord: suwak głośności przy każdej osobie (raz kliknij „Połącz”)" };
     public const int ToastSeconds = 15;          // jak długo widać tę listę
     public const int UpdateMinutes = 60;         // co ile sprawdzać aktualizacje
     public static readonly int[] RefreshChoices = { 5, 15, 30, 60, 300 }; // sekundy; pierwsza to „na żywo”
@@ -2540,7 +2540,7 @@ class PanelWindow : Form
             else if (b.Length < 20) error = "Wklej tajny klucz (Client Secret)";
             else
             {
-                if (a != DcStore.Id || b != DcStore.Secret) DcStore.Access = DcStore.Refresh = "";
+                DcStore.Access = DcStore.Refresh = ""; // „Połącz” zawsze pyta od nowa, tak dochodzą nowe uprawnienia
                 error = ""; DcStore.Id = a; DcStore.Secret = b; DcStore.Show = true; DcStore.Save();
                 app.StartVoice(true);
             }
@@ -2987,6 +2987,7 @@ class DcUser
 {
     public string Id = "", Name = "", Avatar = "";
     public bool Muted, Deaf, Talking;
+    public int Volume = 100; // jak głośno słyszę tę osobę, 0..200
     public int Joined, Left, Spoke; // Environment.TickCount; 0 = brak
 }
 
@@ -3043,13 +3044,24 @@ static class DcStore
     }
 }
 
+class DcState
+{
+    public string Status = "", Channel = "", Me = "";
+    public List<DcUser> People;
+    public bool SelfMute, SelfDeaf, CanControl;
+}
+
 class DcLink
 {
     public const string TokenUrl = "https://discord.com/api/oauth2/token";
     public const string CdnUrl = "https://cdn.discordapp.com/avatars/";
 
-    readonly Action<string, string, List<DcUser>> push; // stan połączenia, nazwa kanału, ludzie
+    readonly Action<DcState> push;
     readonly ManualResetEvent stop = new ManualResetEvent(false);
+    readonly Queue<string[]> outbox = new Queue<string[]>(); // polecenia z okien, wysyła je wątek łącza
+    readonly AutoResetEvent posted = new AutoResetEvent(false);
+    bool selfMute, selfDeaf, canControl, ready;
+    string me = "";
     readonly Dictionary<string, DcUser> users = new Dictionary<string, DcUser>();
     NamedPipeClientStream pipe;
     string status = "", channel = "", channelName = "";
@@ -3057,7 +3069,7 @@ class DcLink
     bool refreshed, giveUp;
     int nonce;
 
-    public DcLink(bool byHand, Action<string, string, List<DcUser>> report)
+    public DcLink(bool byHand, Action<DcState> report)
     {
         push = report; mayAsk = byHand;
         Thread t = new Thread(Run) { IsBackground = true };
@@ -3065,12 +3077,31 @@ class DcLink
     }
     public void Stop() { stop.Set(); }
 
+    void Post(params string[] c) // polecenie, argumenty i ewentualnie czyja głośność
+    {
+        lock (outbox) outbox.Enqueue(c);
+        posted.Set();
+    }
+    public void Mute(bool mute, bool deaf) { Post("SET_VOICE_SETTINGS", "\"mute\":" + (mute ? "true" : "false") + ",\"deaf\":" + (deaf ? "true" : "false")); }
+    public void Volume(string id, int percent) { Post("SET_USER_VOICE_SETTINGS", "\"user_id\":" + Q(id) + ",\"volume\":" + percent, id, percent.ToString()); }
+    void SendPosted()
+    {
+        while (ready)
+        {
+            string[] c;
+            lock (outbox) { if (outbox.Count == 0) return; c = outbox.Dequeue(); }
+            Send(c[0], c[1], null);
+            DcUser u;
+            if (c.Length == 4 && users.TryGetValue(c[2], out u)) u.Volume = int.Parse(c[3]); // następny obraz listy ma już nową głośność
+        }
+    }
+
     void Report()
     {
         if (stop.WaitOne(0)) return;
         List<DcUser> l = new List<DcUser>();
-        foreach (DcUser u in users.Values) l.Add(new DcUser { Id = u.Id, Name = u.Name, Avatar = u.Avatar, Muted = u.Muted, Deaf = u.Deaf, Talking = u.Talking, Joined = u.Joined, Spoke = u.Spoke });
-        push(status, channelName, l);
+        foreach (DcUser u in users.Values) l.Add(new DcUser { Id = u.Id, Name = u.Name, Avatar = u.Avatar, Muted = u.Muted, Deaf = u.Deaf, Talking = u.Talking, Joined = u.Joined, Spoke = u.Spoke, Volume = u.Volume });
+        push(new DcState { Status = status, Channel = channelName, People = l, Me = me, SelfMute = selfMute, SelfDeaf = selfDeaf, CanControl = canControl });
     }
     void Say(string s) { status = s; Report(); }
 
@@ -3081,7 +3112,8 @@ class DcLink
             try { Session(); }
             catch (Exception e) { if (!stop.WaitOne(0)) Cfg.Log("Discord: " + e.Message); }
             finally { if (pipe != null) { pipe.Dispose(); pipe = null; } }
-            users.Clear(); channel = channelName = "";
+            users.Clear(); channel = channelName = ""; ready = canControl = false;
+            lock (outbox) outbox.Clear();
             if (giveUp) break;
             Say("Czekam na aplikację Discorda");
             if (stop.WaitOne(5000)) break;
@@ -3127,7 +3159,13 @@ class DcLink
         while (got < n)
         {
             IAsyncResult r = pipe.BeginRead(b, got, n - got, null, null);
-            if (WaitHandle.WaitAny(new[] { stop, r.AsyncWaitHandle }) == 0) return false;
+            while (true)
+            {
+                int w = WaitHandle.WaitAny(new[] { stop, r.AsyncWaitHandle, posted });
+                if (w == 0) return false;
+                if (w == 1) break;
+                SendPosted();
+            }
             int read = pipe.EndRead(r);
             if (read <= 0) throw new IOException("Discord się rozłączył");
             got += read;
@@ -3173,7 +3211,7 @@ class DcLink
         if (!mayAsk) { giveUp = true; Say("Kliknij „Połącz”, żeby zalogować się ponownie"); return; }
         mayAsk = false;
         Say("Zaakceptuj okno, które pokazało się w Discordzie");
-        Send("AUTHORIZE", "\"client_id\":" + Q(DcStore.Id) + ",\"scopes\":[\"rpc\",\"rpc.voice.read\",\"identify\"]", null);
+        Send("AUTHORIZE", "\"client_id\":" + Q(DcStore.Id) + ",\"scopes\":[\"rpc\",\"rpc.voice.read\",\"rpc.voice.write\",\"identify\"]", null);
     }
 
     bool Token(string grant)
@@ -3217,6 +3255,7 @@ class DcLink
         if (cmd == "DISPATCH")
         {
             if (evt == "READY") Login();
+            else if (evt == "VOICE_SETTINGS_UPDATE") Mine(d);
             else if (evt == "VOICE_CHANNEL_SELECT") Send("GET_SELECTED_VOICE_CHANNEL", "", null);
             else if (evt == "VOICE_STATE_CREATE" || evt == "VOICE_STATE_UPDATE") { if (Put(d, true)) Report(); }
             else if (evt == "VOICE_STATE_DELETE") { if (users.Remove(Str(Obj(d, "user"), "id"))) Report(); }
@@ -3230,7 +3269,13 @@ class DcLink
             }
             return;
         }
-        if (cmd == "AUTHORIZE")
+        if (cmd == "GET_VOICE_SETTINGS" || cmd == "SET_VOICE_SETTINGS")
+        {
+            if (evt != "ERROR") Mine(d);
+            else Cfg.Log("Discord, ustawienia głosu: " + Str(d, "message"));
+        }
+        else if (cmd == "SET_USER_VOICE_SETTINGS") { if (evt == "ERROR") Cfg.Log("Discord, głośność: " + Str(d, "message")); }
+        else if (cmd == "AUTHORIZE")
         {
             string code = Str(d, "code");
             if (evt == "ERROR" || code == "")
@@ -3245,6 +3290,12 @@ class DcLink
         {
             if (evt == "ERROR") { DcStore.Access = ""; Login(); return; } // przepustka wygasła
             refreshed = false;
+            me = Str(Obj(d, "user"), "id");
+            List<object> scopes = Get(d, "scopes") as List<object>;
+            canControl = scopes != null && scopes.Contains("rpc.voice.write");
+            ready = true;
+            Send("SUBSCRIBE", "", "VOICE_SETTINGS_UPDATE");
+            Send("GET_VOICE_SETTINGS", "", null);
             status = "Połączono jako " + Str(Obj(d, "user"), "username");
             Send("SUBSCRIBE", "", "VOICE_CHANNEL_SELECT");
             Send("GET_SELECTED_VOICE_CHANNEL", "", null);
@@ -3265,6 +3316,12 @@ class DcLink
             if (states != null) foreach (object o in states) Put(o as Dictionary<string, object>, false);
             Report();
         }
+    }
+    void Mine(Dictionary<string, object> d) // mój mikrofon i słuchawki
+    {
+        if (Get(d, "mute") is bool) selfMute = Flag(d, "mute");
+        if (Get(d, "deaf") is bool) selfDeaf = Flag(d, "deaf");
+        Report();
     }
     void Listen(string cmd, string id)
     {
@@ -3290,6 +3347,10 @@ class DcLink
         if (!users.TryGetValue(id, out u)) users[id] = u = new DcUser { Id = id, Joined = joined ? Environment.TickCount | 1 : 0 };
         u.Name = Clean(Str(d, "nick") != "" ? Str(d, "nick") : Str(who, "global_name") != "" ? Str(who, "global_name") : Str(who, "username"), Str(who, "username"));
         u.Avatar = Str(who, "avatar");
+        object vol = Get(d, "volume");
+        if (vol != null)
+            try { u.Volume = Math.Max(0, Math.Min(200, (int)Math.Round(Convert.ToDouble(vol, System.Globalization.CultureInfo.InvariantCulture)))); }
+            catch (Exception) { }
         u.Muted = Flag(v, "mute") || Flag(v, "self_mute") || Flag(v, "suppress") || Flag(d, "mute");
         u.Deaf = Flag(v, "deaf") || Flag(v, "self_deaf");
         if (u.Muted) u.Talking = false;
@@ -3301,16 +3362,22 @@ class DcLink
 static class DcView
 {
     const int InMs = 280, OutMs = 320;
-    public static string Status = "", Channel = "";
+    public static string Status = "", Channel = "", Me = "";
+    public static bool SelfMute, SelfDeaf, CanControl;
+    public static string Dragged = ""; // czyj suwak właśnie ciągnę: echo z Discorda go nie rusza
+    public static int DraggedTo;
     public static readonly List<DcUser> People = new List<DcUser>(); // wychodzący zostają na chwilę z ustawionym Left
     static readonly Dictionary<string, Bitmap> faces = new Dictionary<string, Bitmap>();
     static readonly Dictionary<string, bool> wanted = new Dictionary<string, bool>();
     public static MethodInvoker AvatarArrived;
     static readonly Color[] Colors = { Color.FromArgb(127, 119, 221), Color.FromArgb(216, 90, 48), Color.FromArgb(212, 83, 126), Color.FromArgb(55, 138, 221), Color.FromArgb(99, 153, 34), Color.FromArgb(186, 117, 23), Color.FromArgb(15, 110, 86) };
 
-    public static void Set(string status, string channel, List<DcUser> now)
+    public static void Set(DcState st)
     {
-        Status = status; Channel = channel;
+        Status = st.Status; Channel = st.Channel; Me = st.Me;
+        SelfMute = st.SelfMute; SelfDeaf = st.SelfDeaf; CanControl = st.CanControl;
+        List<DcUser> now = st.People;
+        foreach (DcUser u in now) if (u.Id == Dragged) u.Volume = DraggedTo;
         int t = Environment.TickCount | 1;
         foreach (DcUser old in People)
             if (old.Left == 0 && !now.Exists(delegate(DcUser u) { return u.Id == old.Id; })) old.Left = t;
@@ -3323,7 +3390,7 @@ static class DcView
         }
         if (!Motion.On) People.RemoveAll(delegate(DcUser u) { return u.Left != 0; });
     }
-    public static void Clear() { People.Clear(); Status = Channel = ""; }
+    public static void Clear() { People.Clear(); Status = Channel = Me = Dragged = ""; CanControl = false; }
 
     public static int Count { get { int n = 0; foreach (DcUser u in People) if (u.Left == 0) n++; return n; } }
 
@@ -3452,55 +3519,126 @@ static class DcView
         g.Restore(st);
     }
 
-    // ---- lista po najechaniu ----
-    public static Bitmap DrawMenu(float k, bool light)
+    // ---- lista po najechaniu: przyciski w nagłówku, przy każdym suwak głośności ----
+    const float MenuW = 312, Shadow = 14, RowH = 38, Head = 48, TrackX = 142, TrackW = 112;
+
+    // hits: "mic", "head" albo "v<id>" (cały obszar suwaka)
+    public static Bitmap DrawMenu(float k, bool light, string hot, List<KeyValuePair<RectangleF, string>> hits)
     {
-        const float W = 250, Shadow = 14, RowH = 34, Head = 36; // Shadow jak w karcie, bo Painter.CardOffset liczy z niego
         Look look = new Look(light);
         List<DcUser> l = People.FindAll(delegate(DcUser u) { return u.Left == 0; });
-        int rows = Math.Min(l.Count, 16);
-        float body = Head + rows * RowH + (l.Count > rows ? 24 : 0) + 8;
-        Bitmap bmp = new Bitmap((int)Math.Ceiling((W + 2 * Shadow) * k), (int)Math.Ceiling((body + 2 * Shadow) * k), PixelFormat.Format32bppPArgb);
+        int rows = Math.Min(l.Count, 14);
+        float body = Head + rows * RowH + (l.Count > rows ? 24 : 0) + (CanControl ? 8 : 34); // Shadow jak w karcie, bo Painter.CardOffset liczy z niego
+        Bitmap bmp = new Bitmap((int)Math.Ceiling((MenuW + 2 * Shadow) * k), (int)Math.Ceiling((body + 2 * Shadow) * k), PixelFormat.Format32bppPArgb);
         using (Graphics g = Graphics.FromImage(bmp))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            RectangleF box = new RectangleF(Shadow * k, Shadow * k, W * k, body * k);
+            RectangleF box = new RectangleF(Shadow * k, Shadow * k, MenuW * k, body * k);
             for (int i = 6; i >= 1; i--)
-                using (GraphicsPath p = Painter.Round(RectangleF.Inflate(new RectangleF(box.X, box.Y + 3 * k, box.Width, box.Height), i * 1.7f * k, i * 1.7f * k), (10 + i * 1.7f) * k))
+                using (GraphicsPath p = Painter.Round(RectangleF.Inflate(new RectangleF(box.X, box.Y + 3 * k, box.Width, box.Height), i * 1.7f * k, i * 1.7f * k), (12 + i * 1.7f) * k))
                 using (Brush b = new SolidBrush(Color.FromArgb(light ? 7 : 15, 0, 0, 0))) g.FillPath(b, p);
-            using (GraphicsPath p = Painter.Round(box, 10 * k))
+            using (GraphicsPath p = Painter.Round(box, 12 * k))
             using (Brush b = new SolidBrush(look.Back))
             using (Pen pn = new Pen(look.Line, Math.Max(1, k))) { g.FillPath(b, p); g.DrawPath(pn, p); }
 
             using (Font head = new Font("Segoe UI", 12 * k, FontStyle.Regular, GraphicsUnit.Pixel))
-            using (Font name = new Font("Segoe UI Semibold", 13.5f * k, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (Font name = new Font("Segoe UI Semibold", 13 * k, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (Font title = new Font("Segoe UI Semibold", 14 * k, FontStyle.Regular, GraphicsUnit.Pixel))
             using (StringFormat one = new StringFormat { LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter })
+            using (StringFormat end = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
             using (Brush dim = new SolidBrush(look.Dim))
             using (Brush ink = new SolidBrush(look.Ink))
             using (Brush green = new SolidBrush(look.Light ? Color.FromArgb(0, 120, 100) : Look.Accent))
+            using (Pen split = new Pen(look.Line, Math.Max(1, k)))
             {
-                g.DrawString(Channel + "  ·  " + l.Count + " os.", head, dim, new RectangleF(box.X + 12 * k, box.Y + 6 * k, box.Width - 24 * k, 24 * k), one);
+                float textW = (CanControl ? MenuW - 100 : MenuW - 28) * k;
+                g.DrawString(Channel, title, ink, new RectangleF(box.X + 14 * k, box.Y + 5 * k, textW, 22 * k), one);
+                g.DrawString(l.Count == 1 ? "1 osoba" : l.Count + (l.Count % 10 >= 2 && l.Count % 10 <= 4 && (l.Count % 100 < 12 || l.Count % 100 > 14) ? " osoby" : " osób"),
+                    head, dim, new RectangleF(box.X + 14 * k, box.Y + 24 * k, textW, 18 * k), one);
+                if (CanControl)
+                    for (int i = 0; i < 2; i++)
+                    {
+                        bool ears = i == 1, off = ears ? SelfDeaf : SelfMute || SelfDeaf;
+                        string id = ears ? "head" : "mic";
+                        RectangleF r = new RectangleF(box.Right - (ears ? 44 : 82) * k, box.Y + 8 * k, 32 * k, 32 * k);
+                        using (GraphicsPath p = Painter.Round(r, 9 * k))
+                        using (Brush b = new SolidBrush(off ? Color.FromArgb(hot == id ? 90 : 55, Look.Danger) : hot == id ? look.Hover : light ? Color.FromArgb(232, 234, 238) : look.Field))
+                            g.FillPath(b, p);
+                        Symbol(g, ears, off, r.X + r.Width / 2, r.Y + r.Height / 2, 1.2f * k, off ? Look.Danger : look.Ink);
+                        if (hits != null) hits.Add(new KeyValuePair<RectangleF, string>(r, id));
+                    }
+                g.DrawLine(split, box.X + 10 * k, box.Y + (Head - 3) * k, box.Right - 10 * k, box.Y + (Head - 3) * k);
+
                 float y = box.Y + Head * k;
                 for (int i = 0; i < rows; i++, y += RowH * k)
                 {
                     DcUser u = l[i];
-                    Avatar(g, u, box.X + 26 * k, y + RowH * k / 2, 24 * k, k, false); // na liście ikona stoi po prawej
-                    g.DrawString(u.Name, name, u.Talking ? green : u.Muted || u.Deaf ? dim : ink, new RectangleF(box.X + 46 * k, y, box.Width - 82 * k, RowH * k), one);
-                    if (u.Deaf || u.Muted)
-                    {
-                        // na jasnym tle ikona musi być ciemna, więc rysujemy ją na ciemnej plakietce
-                        float ix = box.Right - 22 * k, iy = y + RowH * k / 2;
-                        Color back = Color.FromArgb(28, 30, 36);
-                        using (Brush b = new SolidBrush(back)) g.FillEllipse(b, ix - 10 * k, iy - 10 * k, 20 * k, 20 * k);
-                        StateIcon(g, u.Deaf, ix, iy, k, back);
-                    }
+                    float mid = y + RowH * k / 2;
+                    Avatar(g, u, box.X + 26 * k, mid, 26 * k, k);
+                    bool mine = u.Id == Me, slider = CanControl && !mine;
+                    g.DrawString(u.Name, name, u.Talking ? green : u.Muted || u.Deaf ? dim : ink,
+                        new RectangleF(box.X + 46 * k, y, (slider ? TrackX - 56 : MenuW - 100) * k, RowH * k), one);
+                    if (mine && CanControl) g.DrawString("to Ty", head, dim, new RectangleF(box.Right - 90 * k, y, 78 * k, RowH * k), end);
+                    if (!slider) continue;
+                    float x = box.X + TrackX * k, w = TrackW * k, at = x + w * u.Volume / 200f;
+                    bool active = hot == "v" + u.Id || Dragged == u.Id;
+                    Line(g, look.Light ? Color.FromArgb(214, 217, 223) : Color.FromArgb(62, 66, 76), x, mid, x + w, 4 * k);
+                    if (u.Volume > 0) Line(g, Look.Accent, x, mid, at, 4 * k);
+                    using (Brush tick = new SolidBrush(Color.FromArgb(110, look.Ink))) g.FillRectangle(tick, x + w / 2 - .5f * k, mid + 5 * k, Math.Max(1, k), 3 * k); // 100%
+                    float rad = (active ? 7 : 6) * k;
+                    using (Brush b = new SolidBrush(Color.White)) g.FillEllipse(b, at - rad, mid - rad, 2 * rad, 2 * rad);
+                    using (Pen p = new Pen(Look.Accent, 2 * k)) g.DrawEllipse(p, at - rad, mid - rad, 2 * rad, 2 * rad);
+                    g.DrawString(u.Volume + "%", head, active ? ink : dim, new RectangleF(box.Right - 52 * k, y, 44 * k, RowH * k), end);
+                    if (hits != null) hits.Add(new KeyValuePair<RectangleF, string>(new RectangleF(x - 9 * k, y, w + 18 * k, RowH * k), "v" + u.Id));
                 }
-                if (l.Count > rows) g.DrawString("i jeszcze " + (l.Count - rows), head, dim, box.X + 12 * k, y + 4 * k);
+                if (l.Count > rows) { g.DrawString("i jeszcze " + (l.Count - rows), head, dim, box.X + 14 * k, y + 4 * k); y += 24 * k; }
+                if (!CanControl) g.DrawString("Sterowanie: zakładka Discord, „Połącz”", head, dim, new RectangleF(box.X + 14 * k, y + 2 * k, box.Width - 28 * k, 24 * k), one);
             }
         }
         return bmp;
+    }
+
+    // ustawienie suwaka z miejsca kliknięcia
+    public static int VolumeAt(float mouseX, float k)
+    {
+        int v = (int)Math.Round((mouseX - (Shadow + TrackX) * k) / (TrackW * k) * 200);
+        if (Math.Abs(v - 100) <= 5) return 100; // łatwo wrócić na zwykłą głośność
+        return Math.Max(0, Math.Min(200, v));
+    }
+
+    static void Line(Graphics g, Color c, float x1, float y, float x2, float width)
+    {
+        using (Pen p = new Pen(c, width) { StartCap = LineCap.Round, EndCap = LineCap.Round }) g.DrawLine(p, x1, y, x2, y);
+    }
+
+    // mikrofon albo słuchawki, przekreślone gdy wyłączone
+    static void Symbol(Graphics g, bool ears, bool off, float x, float y, float scale, Color c)
+    {
+        GraphicsState st = g.Save();
+        g.TranslateTransform(x, y);
+        g.ScaleTransform(scale, scale);
+        using (Pen p = new Pen(c, 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+        using (Brush b = new SolidBrush(c))
+        {
+            if (ears)
+            {
+                g.DrawArc(p, -6, -6.5f, 12, 13, 180, 180);
+                using (GraphicsPath q = Painter.Round(new RectangleF(-6.8f, -.5f, 3.8f, 6.8f), 1.6f)) g.FillPath(b, q);
+                using (GraphicsPath q = Painter.Round(new RectangleF(3, -.5f, 3.8f, 6.8f), 1.6f)) g.FillPath(b, q);
+            }
+            else
+            {
+                using (GraphicsPath q = Painter.Round(new RectangleF(-2.6f, -7, 5.2f, 9.5f), 2.5f)) g.FillPath(b, q);
+                g.DrawArc(p, -5, -4, 10, 9, 0, 180);
+                g.DrawLine(p, 0, 5, 0, 7);
+                g.DrawLine(p, -2.5f, 7, 2.5f, 7);
+            }
+            if (off) g.DrawLine(p, -7, -7, 7, 7);
+        }
+        g.Restore(st);
     }
 
     static void Want(DcUser u)
@@ -3910,7 +4048,8 @@ class CardState
 class Card : Form
 {
     readonly bool pinned;
-    public Action<PointF> Moved, Clicked;
+    public Action<PointF> Moved, Clicked, Pressed;
+    public bool Touchable; // podgląd po najechaniu, w który można klikać bez zabierania fokusu
     public MethodInvoker Lost;
     public Card(bool stay)
     {
@@ -3924,8 +4063,14 @@ class Card : Form
     protected override bool ShowWithoutActivation { get { return !pinned; } }
     protected override CreateParams CreateParams
     {
-        get { CreateParams c = base.CreateParams; c.ExStyle |= 0x80000 | 0x80 | 0x8 | (pinned ? 0 : 0x08000000 | 0x20); return c; } // podgląd: NOACTIVATE | TRANSPARENT
+        get { CreateParams c = base.CreateParams; c.ExStyle |= 0x80000 | 0x80 | 0x8 | (pinned ? 0 : 0x08000000 | (Touchable ? 0 : 0x20)); return c; } // podgląd: NOACTIVATE | TRANSPARENT
     }
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == 0x21 && Touchable && !pinned) { m.Result = (IntPtr)3; return; } // WM_MOUSEACTIVATE: nie aktywuj
+        base.WndProc(ref m);
+    }
+    protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left && Pressed != null) Pressed(e.Location); }
     protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); if (Moved != null) Moved(e.Location); }
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (Moved != null) Moved(new PointF(-1, -1)); }
     protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (e.Button == MouseButtons.Left && Clicked != null) Clicked(e.Location); }
@@ -4923,6 +5068,7 @@ class App : ApplicationContext
         DcStore.Load();
         DcView.AvatarArrived = VoiceDraw;
         voiceMotion.Tick += delegate { VoiceTick(); };
+        voiceAway.Tick += delegate { VoiceAway(); };
         Changed();
         StartVoice(false);
         place.Start();
@@ -5131,12 +5277,12 @@ class App : ApplicationContext
         if (!DcStore.Show || DcStore.Id == "" || DcStore.Secret == "") return;
         int gen = ++voiceGen;
         DcView.Status = "Łączę z Discordem";
-        voiceLink = new DcLink(byHand, delegate(string status, string channel, List<DcUser> people)
+        voiceLink = new DcLink(byHand, delegate(DcState st)
         {
             Post(delegate
             {
                 if (gen != voiceGen) return;
-                DcView.Set(status, channel, people);
+                DcView.Set(st);
                 VoiceDraw();
                 if (DcView.Moving()) voiceMotion.Start();
                 if (panel != null) panel.Invalidate();
@@ -5160,6 +5306,65 @@ class App : ApplicationContext
         bool more = DcView.Moving();
         VoiceDraw();
         if (!more) voiceMotion.Stop();
+    }
+
+    // lista z Discorda: przyciski i suwaki
+    readonly System.Windows.Forms.Timer voiceAway = new System.Windows.Forms.Timer { Interval = 120 };
+    int awayTicks, sentAt;
+    bool? micBeforeDeaf; // stan mikrofonu sprzed wyciszenia słuchawek z widgetu
+    void VoiceMouse()
+    {
+        card.Pressed = delegate(PointF p)
+        {
+            string hit = state.At(p);
+            if (voiceLink == null || hit == "") return;
+            if (hit == "mic") // jak w Discordzie: przy wyłączonych słuchawkach mikrofon włącza jedno i drugie
+                { micBeforeDeaf = null; voiceLink.Mute(DcView.SelfDeaf ? false : !DcView.SelfMute, false); }
+            else if (hit == "head")
+            {
+                if (!DcView.SelfDeaf) { micBeforeDeaf = DcView.SelfMute; voiceLink.Mute(true, true); } // słuchawki wyciszają też mikrofon
+                else { voiceLink.Mute(micBeforeDeaf ?? DcView.SelfMute, false); micBeforeDeaf = null; } // wraca to, co było
+            }
+            else { DcView.Dragged = hit.Substring(1); SetVolume(p, true); }
+        };
+        card.Moved = delegate(PointF p)
+        {
+            if (card == null) return;
+            if (DcView.Dragged != "") { SetVolume(p, false); return; }
+            string hot = state.At(p);
+            if (hot == state.Hot) return;
+            state.Hot = hot;
+            card.Cursor = hot == "" ? Cursors.Default : Cursors.Hand;
+            PaintCard();
+        };
+        card.Clicked = delegate(PointF p)
+        {
+            if (DcView.Dragged == "") return;
+            SetVolume(p, true);
+            DcView.Dragged = "";
+            PaintCard();
+        };
+        awayTicks = 0;
+        voiceAway.Start();
+    }
+    void SetVolume(PointF p, bool now)
+    {
+        int v = DcView.VolumeAt(p.X, cardK);
+        DcView.DraggedTo = v;
+        DcUser u = DcView.People.Find(delegate(DcUser o) { return o.Id == DcView.Dragged; });
+        if (u == null) return;
+        u.Volume = v;
+        if (voiceLink != null && (now || Environment.TickCount - sentAt > 90)) { sentAt = Environment.TickCount; voiceLink.Volume(u.Id, v); }
+        PaintCard();
+    }
+    void VoiceAway() // zamyka listę, gdy mysz odjedzie i od awatarów, i od listy
+    {
+        if (card == null || !cardVoice) { voiceAway.Stop(); return; }
+        if (state.Pinned || DcView.Dragged != "") { awayTicks = 0; return; }
+        Point m = Cursor.Position;
+        Rectangle list = card.Bounds, bar = Rectangle.Inflate(cardAt, 4, 14);
+        if (list.Contains(m) || bar.Contains(m)) awayTicks = 0;
+        else if (++awayTicks >= 3) HideCard();
     }
 
     // ---- panel zarządzania ----
@@ -5368,14 +5573,16 @@ class App : ApplicationContext
     bool cardVoice; // zamiast karty serwera: lista osób z Discorda
     void ShowCard(Strip s, Rectangle at, float k, bool isLight, bool pin, bool voice)
     {
+        if (voice && !pin && card != null && cardVoice && cardFor == s) return; // już otwarta, nie mrugamy i nie gubimy suwaka
         HideCard();
         if (voice ? DcView.Count == 0 : Cfg.Server == "") return;
         cardVoice = voice;
         cardFor = s; cardAt = at; cardK = k; cardLight = isLight;
         state.Pinned = pin; state.Hot = "";
         if (!pin) state.Open = "";
-        card = new Card(pin);
-        if (pin)
+        card = new Card(pin) { Touchable = voice };
+        if (voice) VoiceMouse();
+        else if (pin)
         {
             card.Moved = delegate(PointF p)
             {
@@ -5396,18 +5603,20 @@ class App : ApplicationContext
             };
             card.Lost = delegate { closedAt = Environment.TickCount; HideCard(); };
         }
+        if (voice && pin) card.Lost = delegate { closedAt = Environment.TickCount; HideCard(); };
         PaintCard();
         Native.ShowWindow(card.Handle, pin ? 5 : 4);
         if (pin) { Native.SetForegroundWindow(card.Handle); card.Activate(); }
     }
-    public void LeaveCard() { if (!state.Pinned) HideCard(); } // przypięta karta nie znika po zabraniu myszy
+    public void LeaveCard() { if (!state.Pinned && !(card != null && cardVoice)) HideCard(); } // listę z Discorda zamyka licznik voiceAway // przypięta karta nie znika po zabraniu myszy
     public void HideCard(Strip s) { if (s == cardFor) HideCard(); }
     public void HideCard()
     {
         if (card == null) return;
         Card c = card; card = null; cardFor = null;
         state.Pinned = false;
-        c.Lost = null; c.Moved = null; c.Clicked = null;
+        c.Lost = null; c.Moved = null; c.Clicked = null; c.Pressed = null;
+        voiceAway.Stop(); DcView.Dragged = "";
         c.Hide();
         ui.BeginInvoke((MethodInvoker)c.Dispose); // możemy być w środku obsługi zdarzenia tego okna
     }
@@ -5418,7 +5627,7 @@ class App : ApplicationContext
         {
             if (DcView.Count == 0) { HideCard(); return; }
             state.Hits.Clear();
-            using (Bitmap b = DcView.DrawMenu(cardK, cardLight))
+            using (Bitmap b = DcView.DrawMenu(cardK, cardLight, state.Hot, state.Hits))
                 Native.Push(card.Handle, b, Painter.CardOffset(b.Size, cardAt, Screen.FromRectangle(cardAt).Bounds, cardK));
             return;
         }

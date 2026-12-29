@@ -12,7 +12,7 @@ Plik `wersja.txt` zawiera numer i podpis aktualizacji, nie trzeba go pobierać.
 
 ## Discord (opcjonalnie)
 
-Awatary osób z Twojego kanału na pasku, obwódka przy mówiącym i ikonki wyciszenia. Każdy korzysta z własnej, darmowej aplikacji Discorda: kroki są w panelu widgetu, w zakładce Discord, pod przyciskiem „Instrukcja”.
+Awatary osób z Twojego kanału na pasku, obwódka przy mówiącym i ikonki wyciszenia. Po najechaniu lista z przyciskami mikrofonu i słuchawek oraz suwakiem głośności każdej osoby (tylko u Ciebie). Po zamknięciu widgetu Discord cofa zmiany zrobione z widgetu. Każdy korzysta z własnej, darmowej aplikacji Discorda: kroki są w panelu widgetu, w zakładce Discord, pod przyciskiem „Instrukcja”.
 
 ## Bezpieczeństwo
 
