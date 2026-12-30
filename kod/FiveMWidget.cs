@@ -23,8 +23,8 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
-[assembly: System.Reflection.AssemblyVersion("1.7.8.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.7.8.0")]
+[assembly: System.Reflection.AssemblyVersion("1.7.9.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.7.9.0")]
 [assembly: System.Reflection.AssemblyTitle("FiveM Widget")]
 [assembly: System.Reflection.AssemblyProduct("FiveM Widget")]
 
@@ -60,7 +60,7 @@ static class Cfg
     public const string UpdateKey = "<RSAKeyValue><Modulus>3fjCA9fBmMNjMJx/t4Ru/Ix4d5D/4rCWVKEwbdnn5H+UhsDLApmOeEBbZpHOyv+zNA084St/h9ARvddhMmNfDTcLucocvvxppaH/0Uxqlo/L27Atg268TQ7EjI9/WYLmX6VctxUUFXCDgysouIQ67CpayV0LbmXfgDSI7U+1edSFxQ5RggyNjb9GFJLhJRGzJSONEcA8+c+jyO8eYCXvMHTl0SoqfjpvZ9RmLGSTCee/VatJ/M7vP3kKBoe58Q3THhttulsf/gnkO9MTKsxL7Y8u2tOAq2oLFIfflCSVvsHVYzwOdd3IIcKODArKPqqDB0dPtBEtF56rPlwafhA7EyXt266QalZK66fKX6Hj4RBcHJ9nxb8w1aBcYsJbp40MRyuA1FgPcHBibTgNogrCAxlKLeY7HsoMRHJwKIckseMmra1KgmiUw9tp25lMo9u6w5+SZdSbkcz+NLff35z17qYF1rThr8lv9ezeEEDAVrYmuglHyGusCuMdgjaCaZFh</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";          // klucz publiczny autora (klucz-publiczny.txt)
     // lista zmian pokazywana po aktualizacji, do zmiany przy każdej wersji
     public static readonly string[] Changes = {
-        "Trzy style na pasku: czysty, kapsułki i paski (zakładka Wygląd)" };
+        "Dużo lepszy czas na baterii: widget uczy się każdego procentu osobno" };
     public const int ToastSeconds = 15;          // jak długo widać tę listę
     public const int UpdateMinutes = 60;         // co ile sprawdzać aktualizacje
     public static readonly int[] RefreshChoices = { 5, 15, 30, 60, 300 }; // sekundy; pierwsza to „na żywo”
@@ -239,7 +239,14 @@ static class Cfg
     }
     public static void SaveUsage(Usage u)
     {
-        try { Directory.CreateDirectory(Dir); File.WriteAllLines(Path.Combine(Dir, "zuzycie.txt"), u.Save()); }
+        try { Directory.CreateDirectory(Dir); File.WriteAllLines(Path.Combine(Dir, "zuzycie.txt"), u.Save());
+            if (u.Checks.Count > 0)
+            {
+                string f = Path.Combine(Dir, "prognoza.txt");
+                if (File.Exists(f) && new FileInfo(f).Length > 200000) File.Delete(f);
+                File.AppendAllLines(f, u.Checks.ToArray());
+                u.Checks.Clear();
+            } }
         catch (Exception e) { Log(e); }
     }
 
@@ -1098,101 +1105,209 @@ static class Batteries
     }
 }
 
-// Szacowanie czasu na baterii. Uczy się, ile procent urządzenie traci na godzinę używania komputera.
-// Czas liczy tylko wtedy, gdy ktoś rusza myszą lub pisze (także w grze), więc noc i przerwy nie psują wyniku.
+// Szacowanie czasu na baterii. Dla każdego urządzenia uczy się, ile minut używania schodzi na KAŻDY 1%
+// (dół baterii zwykle leci szybciej niż góra), osobno poprawia to dla gry na pełnym ekranie
+// i koryguje wynik, gdy ostatnio schodzi szybciej albo wolniej niż zwykle.
 class Usage
 {
-    class Track { public double Drop, Hours, FromClock; public int From = -1, Last = -1; } // From = -1: czekamy na pierwszy spadek
+    class Track
+    {
+        public double[] Min = new double[101];      // Min[p]: minuty na zejście z p% na (p-1)%, 0 = nieznane
+        public bool[] Real = new bool[101];         // zmierzone na żywo (false = odtworzone z historii)
+        public double[] Mode = { 1, 1 };            // mnożnik: [0] pulpit, [1] pełny ekran
+        public double Recent = 1;                   // ostatnio w porównaniu do zwykłego
+        public double DayHours; public DateTime DayStart = DateTime.Now; // do przeliczenia godzin na dni
+        public int From = -1, Last = -1;            // From = -1: czekamy na pierwszy spadek
+        public double Acc, AccGame;                 // godziny używania od ostatniego spadku
+    }
     readonly Dictionary<string, Track> all = new Dictionary<string, Track>();
-    public double Clock;                       // godziny używania, rosną przez cały czas
-    double dayHours; DateTime dayStart;        // do przeliczenia godzin na dni
-    const double MinDrop = 2, MinHours = 0.5;  // wcześniej wynik byłby zgadywaniem
-    const double SureDrop = 8;                 // do tego czasu wynik opisujemy jako wstępny
+    public readonly List<string> Checks = new List<string>(); // co przewidział, a co wyszło (do pliku prognoza.txt)
+    public bool Game;                               // czy teraz jest coś na pełnym ekranie
 
-    public Usage(DateTime now) { dayStart = now; }
-    public void Add(double hours) { Clock += hours; dayHours += hours; }
+    static string Key(string name) { return name.Replace("|", " "); }
+    Track Of(string name) { Track t; if (!all.TryGetValue(Key(name), out t)) all[Key(name)] = t = new Track(); return t; }
+    static double Limit(double v, double a, double b) { return Math.Max(a, Math.Min(b, v)); }
+
+    // czas, w którym to urządzenie faktycznie pracowało
+    public void Add(string name, double hours)
+    {
+        Track t = Of(name);
+        t.DayHours += hours;
+        if (t.From < 0) return;
+        t.Acc += hours;
+        if (Game) t.AccGame += hours;
+    }
+    public void Break() { foreach (Track t in all.Values) { t.From = -1; t.Acc = t.AccGame = 0; } } // komputer spał: nie wiemy, co się działo
 
     // Zwraca true, gdy jest co zapisać.
     public bool Note(Battery b)
     {
         if (b.Percent < 0) return false;
-        Track t;
-        if (!all.TryGetValue(b.Name, out t)) all[b.Name] = t = new Track();
+        Track t = Of(b.Name);
         int last = t.Last;
-        if (b.Charging || last < 0 || b.Percent > last + 2) { t.From = -1; t.Last = b.Percent; return last != b.Percent; }
-        if (b.Percent >= last) return false;   // bez zmian albo drobne wahanie odczytu
+        if (b.Charging || last < 0 || b.Percent > last + 2) { t.From = -1; t.Acc = t.AccGame = 0; t.Last = b.Percent; return last != b.Percent; }
+        if (b.Percent >= last) return false;        // bez zmian albo drobne wahanie odczytu
         t.Last = b.Percent;
-        if (t.From >= 0)                       // liczymy od spadku do spadku, bo początek pierwszego procentu jest nieznany
+        bool learned = false;
+        if (t.From >= 0)                            // liczymy od spadku do spadku, bo początek pierwszego procentu jest nieznany
         {
-            t.Drop += t.From - b.Percent;
-            t.Hours += Clock - t.FromClock;
-            if (t.Drop > 40) { t.Drop /= 2; t.Hours /= 2; } // nowsze pomiary ważą więcej
+            int drop = t.From - b.Percent;
+            double min = t.Acc * 60 / drop;
+            if (drop <= 3 && min >= .5)             // większy skok to błąd odczytu, nie pomiar
+                for (int p = t.From; p > b.Percent; p--) { Learn(b.Name, t, p, min, t.AccGame > t.Acc / 2); learned = true; }
         }
-        t.From = b.Percent; t.FromClock = Clock;
-        return true;
+        t.From = b.Percent; t.Acc = t.AccGame = 0;
+        return learned;
     }
 
-    public double HoursLeft(Battery b)         // -1 = jeszcze za mało danych
+    void Learn(string name, Track t, int p, double min, bool game)
     {
-        Track t;
-        if (b.Percent < 0 || !all.TryGetValue(b.Name, out t) || t.Drop < MinDrop || t.Hours < MinHours) return -1;
-        return b.Percent * t.Hours / t.Drop;
+        if (p < 1 || p > 100) return;
+        min = Limit(min, .5, 900);
+        int mode = game ? 1 : 0;
+        double known = t.Real[p] ? t.Min[p] : Typical(t, p);
+        if (known > 0)
+        {
+            Checks.Add(DateTime.Now.ToString("yyyy-MM-dd HH:mm") + "|" + Key(name) + "|" + p + "%|przewidywane min " + (known * t.Mode[mode] * t.Recent).ToString("0.0", CultureInfo.InvariantCulture)
+                + "|było " + min.ToString("0.0", CultureInfo.InvariantCulture) + (game ? "|pełny ekran" : "|pulpit"));
+            if (t.Real[p]) t.Mode[mode] = Limit(t.Mode[mode] + .15 * (Limit(min / known, .4, 2.5) - t.Mode[mode]), .5, 2);
+            t.Recent = Limit(t.Recent + .3 * (Limit(min / (known * t.Mode[mode]), .3, 2.5) - t.Recent), .5, 1.6);
+        }
+        double plain = min / t.Mode[mode];
+        t.Min[p] = t.Real[p] ? t.Min[p] + .4 * (plain - t.Min[p]) : plain; // nowsze pomiary ważą więcej
+        t.Real[p] = true;
     }
 
-    public double Rate(string name)            // procent na godzinę, 0 = jeszcze nieznane
+    // nieznany procent: średnia z sąsiednich, a jak nie ma, to ze wszystkich
+    static double Typical(Track t, int p)
+    {
+        if (t.Min[p] > 0) return t.Min[p];
+        foreach (int near in new[] { 5, 15, 100 })
+        {
+            double sum = 0; int n = 0;
+            for (int i = Math.Max(1, p - near); i <= Math.Min(100, p + near); i++) if (t.Min[i] > 0) { sum += t.Min[i]; n++; }
+            if (n > 0) return sum / n;
+        }
+        return 0;
+    }
+    static int Measured(Track t, bool real) { int n = 0; for (int i = 1; i <= 100; i++) if (real ? t.Real[i] : t.Min[i] > 0) n++; return n; }
+
+    public double HoursLeft(Battery b)              // -1 = jeszcze za mało danych
     {
         Track t;
-        return all.TryGetValue(name, out t) && t.Drop >= MinDrop && t.Hours >= MinHours ? t.Drop / t.Hours : 0;
+        if (b.Percent < 0 || !all.TryGetValue(Key(b.Name), out t) || Measured(t, false) < 2) return -1;
+        double min = 0;
+        for (int p = 1; p <= Math.Min(100, b.Percent); p++) min += Typical(t, p);
+        return min * t.Mode[Game ? 1 : 0] * t.Recent / 60;
     }
+
+    bool Unsure(Track t, int percent)
+    {
+        int n = 0;
+        for (int p = 1; p <= Math.Min(100, percent); p++) if (t.Real[p]) n++;
+        return Measured(t, true) < 8 || n < percent / 2;
+    }
+
+    public double Rate(string name)                 // procent na godzinę przy obecnym poziomie, 0 = nieznane
+    {
+        Track t;
+        if (!all.TryGetValue(Key(name), out t) || Measured(t, false) < 2) return 0;
+        double min = Typical(t, (int)Limit(t.Last, 1, 100)) * t.Mode[Game ? 1 : 0] * t.Recent;
+        return min > 0 ? 60 / min : 0;
+    }
+
+    static double Nice(double h) { return h < 10 ? Math.Max(1, Math.Round(h)) : h < 100 ? Math.Round(h / 5) * 5 : Math.Round(h / 10) * 10; }
 
     public string Text(Battery b, DateTime now)
     {
         if (b.Charging || b.Percent < 0) return "";
         double h = HoursLeft(b);
         Track t;
-        all.TryGetValue(b.Name, out t);
-        if (h < 0)
+        all.TryGetValue(Key(b.Name), out t);
+        if (h < 0) return "uczę się, potrzebuję jeszcze " + Math.Max(1, 3 - (t == null ? 0 : Measured(t, false))) + "% zużycia";
+        bool unsure = Unsure(t, b.Percent);
+        double low = unsure ? h * .65 : h, high = unsure ? h * 1.35 : h;
+        string s;
+        if (high < 1) s = "mniej niż godzina używania";
+        else if (unsure && low < 1) s = "wstępnie do " + Nice(high) + " godz. używania";
+        else if (unsure && Nice(low) != Nice(high)) s = "wstępnie ok. " + Nice(low) + "–" + Nice(high) + " godz. używania";
+        else s = h < 1 ? "mniej niż godzina używania" : "ok. " + Nice(h) + " godz. używania";
+        double days = (now - t.DayStart).TotalDays;
+        if (!unsure && days >= 3 && t.DayHours > 1)
         {
-            double left = MinDrop - (t == null ? 0 : t.Drop) + (t == null || t.From < 0 ? 1 : 0); // pierwszy spadek tylko zaczyna pomiar
-            return left > 0 ? "uczę się, brakuje " + Math.Ceiling(left) + "% zużycia" : "uczę się, jeszcze kilkanaście minut";
-        }
-        string s = (t.Drop < SureDrop ? "wstępnie " : "") + (h < 1 ? "mniej niż godzina" : "ok. " + (h < 10 ? Math.Round(h) : h < 100 ? Math.Round(h / 5) * 5 : Math.Round(h / 10) * 10) + " godz. używania");
-        double days = (now - dayStart).TotalDays;
-        if (days >= 3 && dayHours > 1)
-        {
-            double d = h / (dayHours / days);
+            double d = h / (t.DayHours / days);
             if (d >= 1.5) s += " (ok. " + Math.Round(d) + " dni)";
         }
         return s;
     }
 
+    // Na start odtwarzamy krzywą z zapisanej historii wykresu. To przybliżenie (historia nie wie, kiedy
+    // urządzenie leżało), więc każdy pomiar na żywo od razu je zastępuje.
+    public void Seed(string name, List<HistPoint> l)
+    {
+        Track t = Of(name);
+        if (Measured(t, false) > 0) return;
+        Dictionary<int, double> found = new Dictionary<int, double>();
+        int low = -1, from = -1; double acc = 0;
+        for (int i = 0; i < l.Count; i++)
+        {
+            double gap = i == 0 ? double.MaxValue : (l[i].T - l[i - 1].T).TotalMinutes;
+            if (gap > 40 || l[i].C || l[i].P > low + 2) { low = l[i].P; from = -1; acc = 0; continue; }
+            acc += gap;
+            if (l[i].P >= low) continue;
+            low = l[i].P;
+            if (from >= 0 && from - low <= 3) for (int p = from; p > low; p--) found[p] = acc / (from - low);
+            from = low; acc = 0;
+        }
+        if (found.Count < 2) return;
+        List<double> sorted = new List<double>(found.Values);
+        sorted.Sort();
+        double cap = 2 * sorted[sorted.Count / 2];  // długie leżenie nie może zawyżać
+        foreach (KeyValuePair<int, double> p in found)
+            if (p.Key >= 1 && p.Key <= 100) t.Min[p.Key] = Limit(p.Value, .5, cap);
+    }
+
     public string[] Save()
     {
-        List<string> l = new List<string>();
+        List<string> r = new List<string>();
         CultureInfo c = CultureInfo.InvariantCulture;
-        l.Add("zegar|" + Clock.ToString("0.###", c) + "|" + dayHours.ToString("0.###", c) + "|" + dayStart.ToString("s", c));
-        foreach (KeyValuePair<string, Track> p in all)
-            l.Add("u|" + p.Key.Replace("|", " ") + "|" + p.Value.Drop.ToString("0.###", c) + "|" + p.Value.Hours.ToString("0.###", c) + "|" + p.Value.FromClock.ToString("0.###", c) + "|" + p.Value.From + "|" + p.Value.Last);
-        return l.ToArray();
+        foreach (KeyValuePair<string, Track> a in all)
+        {
+            Track t = a.Value;
+            StringBuilder s = new StringBuilder("k|" + a.Key + "|" + t.Mode[0].ToString("0.###", c) + "|" + t.Mode[1].ToString("0.###", c) + "|" + t.Recent.ToString("0.###", c)
+                + "|" + t.DayHours.ToString("0.###", c) + "|" + t.DayStart.ToString("s", c) + "|");
+            for (int p = 1; p <= 100; p++) if (t.Min[p] > 0) s.Append(p).Append(t.Real[p] ? ':' : '~').Append(t.Min[p].ToString("0.##", c)).Append(' ');
+            r.Add(s.ToString());
+        }
+        return r.ToArray();
     }
 
     public static Usage Load(string[] lines, DateTime now)
     {
-        Usage u = new Usage(now);
+        Usage u = new Usage();
         CultureInfo c = CultureInfo.InvariantCulture;
         foreach (string line in lines)
         {
             try
             {
-                string[] p = line.Split('|');
-                if (p[0] == "zegar") { u.Clock = double.Parse(p[1], c); u.dayHours = double.Parse(p[2], c); u.dayStart = DateTime.Parse(p[3], c); }
-                else if (p[0] == "u") u.all[p[1]] = new Track { Drop = double.Parse(p[2], c), Hours = double.Parse(p[3], c), FromClock = double.Parse(p[4], c), From = int.Parse(p[5], c), Last = int.Parse(p[6], c) };
+                string[] f = line.Split('|');
+                if (f[0] != "k") continue;          // starszy zapis (jedna średnia) pomijamy
+                Track t = new Track { Recent = Limit(double.Parse(f[4], c), .5, 1.6), DayHours = double.Parse(f[5], c), DayStart = DateTime.Parse(f[6], c) };
+                t.Mode[0] = Limit(double.Parse(f[2], c), .5, 2); t.Mode[1] = Limit(double.Parse(f[3], c), .5, 2);
+                foreach (Match m in Regex.Matches(f[7], @"(\d{1,3})([:~])([\d.]+)"))
+                {
+                    int p = int.Parse(m.Groups[1].Value);
+                    if (p < 1 || p > 100) continue;
+                    t.Min[p] = Limit(double.Parse(m.Groups[3].Value, c), .5, 900);
+                    t.Real[p] = m.Groups[2].Value == ":";
+                }
+                double days = (now - t.DayStart).TotalDays;
+                if (days < 0 || days > 365) { t.DayStart = now; t.DayHours = 0; }
+                else if (days > 14) { t.DayStart = t.DayStart.AddDays(days / 2); t.DayHours /= 2; }
+                u.all[f[1]] = t;
             }
             catch (Exception) { } // uszkodzona linia: uczymy się od nowa
         }
-        double days = (now - u.dayStart).TotalDays;
-        if (days < 0 || days > 365) { u.dayStart = now; u.dayHours = 0; }
-        else if (days > 14) { u.dayStart = u.dayStart.AddDays(days / 2); u.dayHours /= 2; } // liczą się głównie ostatnie dwa tygodnie
         return u;
     }
 }
@@ -6385,7 +6500,7 @@ class App : ApplicationContext
             double rate = usage.Rate(open.Name);
             state.Facts = new[] {
                 "Dziś zużyte", BatHistory.Used(state.Points, state.Now.Date) + "%",
-                "Średnio", rate > 0 ? rate.ToString("0.0") + "% / godz." : "uczę się",
+                "Tempo teraz", rate > 0 ? rate.ToString("0.0") + "% / godz." : "uczę się",
                 "Ładowanie", open.Charging ? "teraz" : BatHistory.LastCharge(state.Points, state.Now) };
         }
         using (Bitmap b = Painter.DrawCard(cv, rows, cv.Bottom, status, cardK, cardLight, state))
@@ -6413,12 +6528,29 @@ class App : ApplicationContext
 
     readonly Usage usage = Cfg.LoadUsage();
     int usageAt = Environment.TickCount, savedAt = Environment.TickCount;
+    Point lastCursor; int movedAt = Environment.TickCount - 600000;
     void CountUsage()
     {
         int now = Environment.TickCount, passed = now - usageAt;
         usageAt = now;
-        // powyżej 5 minut bez myszy i klawiatury nie liczymy; długa dziura między tyknięciami to uśpiony komputer
-        if (passed > 0 && passed < 15000 && Native.IdleMs() < 300000) usage.Add(passed / 3600000.0);
+        if (passed > 60000 || passed < 0) usage.Break(); // komputer spał
+        if (passed > 0 && passed < 15000)
+        {
+            usage.Game = Native.FullScreenApp();
+            Point at = Cursor.Position;
+            if (at != lastCursor || Hotkeys.Down(1)) movedAt = now;
+            lastCursor = at;
+            uint idle = Native.IdleMs();
+            foreach (Battery b in bats)
+            {
+                if (b.Charging || b.Cable || b.Asleep || (DateTime.Now - b.Seen).TotalMinutes > 6) continue;
+                // myszka: gdy się rusza (w grze kursor bywa przyklejony, więc też gdy coś robisz); klawiatura: gdy piszesz lub klikasz;
+                // słuchawki i pad: cały czas, gdy są włączone, bo wtedy zużywają prąd
+                bool works = b.Kind == "mysz" ? now - movedAt < 60000 || (usage.Game && idle < 60000)
+                    : b.Kind == "sluchawki" || b.Kind == "pad" || idle < 120000;
+                if (works) usage.Add(b.Name, passed / 3600000.0);
+            }
+        }
         if (now - savedAt > 900000) SaveUsage();
     }
     void SaveUsage() { savedAt = Environment.TickCount; Cfg.SaveUsage(usage); }
@@ -6448,7 +6580,7 @@ class App : ApplicationContext
             {
                 bats = r;
                 bool save = false;
-                foreach (Battery b in r) save |= usage.Note(b);
+                foreach (Battery b in r) { usage.Seed(b.Name, history.Of(b.Name)); save |= usage.Note(b); }
                 if (save) SaveUsage();
                 save = false;
                 foreach (Battery b in r) save |= history.Note(b, DateTime.Now);

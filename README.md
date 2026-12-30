@@ -16,6 +16,8 @@ Serwer FiveM można wyłączyć w panelu (zakładka Serwer), zostają wtedy bate
 
 W zakładce **Wygląd** można wybrać styl na pasku: Czysty, Kapsułki albo Paski.
 
+Czas pracy na baterii widget szacuje sam: uczy się na Twoim komputerze, ile schodzi na każdy procent. Na początku pokazuje widełki.
+
 ## Discord (opcjonalnie)
 
 Awatary osób z Twojego kanału na pasku, obwódka przy mówiącym i ikonki wyciszenia. Po najechaniu lista z przyciskami mikrofonu i słuchawek oraz suwakiem głośności każdej osoby (tylko u Ciebie). Po zamknięciu widgetu Discord cofa zmiany zrobione z widgetu. Każdy korzysta z własnej, darmowej aplikacji Discorda: kroki są w panelu widgetu, w zakładce Discord, pod przyciskiem „Instrukcja”. Pod przyciskiem „Skróty” ustawisz własne klawisze do mikrofonu i słuchawek.
